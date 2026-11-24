@@ -1,4 +1,4 @@
-// Адаптировано из riemannSolver 2/src/exact-riemann-solver.cpp.
+    // Адаптировано из riemannSolver/src/exact-riemann-solver.cpp.
 #include "numerics/methods/riemann/ExactEulerRiemannSolver.hpp"
 
 #include <algorithm>

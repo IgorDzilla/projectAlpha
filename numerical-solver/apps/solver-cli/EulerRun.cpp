@@ -1,4 +1,6 @@
 #include "EulerRun.hpp"
+#include "numerics/io/CsvResultWriter.hpp"
+#include "numerics/core/Mesh.hpp"
 
 #include <cmath>
 #include <fstream>
@@ -7,26 +9,23 @@
 #include <stdexcept>
 
 namespace {
-void writeProfile(std::ofstream& csv, const EulerConfig& c,
+void writeProfile(ResultWriter<1>& writer, const CartesianMesh<1>& mesh,
+                  const EulerConfig& c,
                   const EulerEquations& gas, const ExactEulerRiemannSolver& solver,
                   const RiemannSolution& solution, double time) {
-  const double dx = (c.xMax - c.xMin) / static_cast<double>(c.points);
+  State<1> profile(mesh, {"density", "momentum", "energy"}, time,
+                   FieldLocation::CellCenter);
   for (std::size_t i = 0; i < c.points; ++i) {
-    const double x = std::fma(static_cast<double>(i) + 0.5, dx, c.xMin);
+    const double x = mesh.cellCenter(i)[0];
     const EulerPrimitiveState w = time == c.tStart
         ? (x < c.discontinuity ? c.left : c.right)
         : solver.sample(solution, (x - c.discontinuity) / (time - c.tStart));
     const auto u = gas.toConservative(w);
-    csv << time << ',' << i << ',' << x;
-    for (const auto& name : c.output->fields) {
-      if (name == "density") csv << ',' << u.density;
-      else if (name == "momentum") csv << ',' << u.momentum;
-      else if (name == "energy") csv << ',' << u.energy;
-      else if (name == "velocity") csv << ',' << w.velocity;
-      else if (name == "pressure") csv << ',' << w.pressure;
-    }
-    csv << '\n';
+    profile.component(0)[i] = u.density;
+    profile.component(1)[i] = u.momentum;
+    profile.component(2)[i] = u.energy;
   }
+  writer.write(profile);
 }
 }
 
@@ -43,24 +42,15 @@ EulerRunResult runEuler(const EulerConfig& c) {
   const auto solution = solver.solve(c.left, c.right);
   if (!c.output) return {c.tEnd, 0, solution.pStar, solution.uStar};
 
-  const auto& directory = c.output->directory;
-  if (directory.empty()) throw std::invalid_argument("Output directory is empty");
-  if (std::filesystem::exists(directory) && !std::filesystem::is_empty(directory))
-    throw std::runtime_error("Output directory is not empty: " + directory.string());
-  std::filesystem::create_directories(directory);
+  const CartesianMesh<1> mesh({c.xMin}, {(c.xMax - c.xMin) / c.points}, {c.points});
+  CsvResultWriter writer(c.output->directory, c.gamma, c.output->fields,
+                         CsvResultWriter::Representation::PointSamples);
+  writeProfile(writer, mesh, c, gas, solver, solution, c.tStart);
+  if (c.tEnd > c.tStart)
+    writeProfile(writer, mesh, c, gas, solver, solution, c.tEnd);
+  const std::size_t snapshots = writer.snapshots();
 
-  std::ofstream csv(directory / "solution.csv");
-  csv.exceptions(std::ios::failbit | std::ios::badbit);
-  csv.imbue(std::locale::classic());
-  csv << std::setprecision(17) << "time,point,x";
-  for (const auto& name : c.output->fields) csv << ',' << name;
-  csv << '\n';
-  writeProfile(csv, c, gas, solver, solution, c.tStart);
-  const std::size_t snapshots = c.tEnd > c.tStart ? 2 : 1;
-  if (snapshots == 2) writeProfile(csv, c, gas, solver, solution, c.tEnd);
-  csv.flush();
-
-  std::ofstream meta(directory / "run.txt");
+  std::ofstream meta(c.output->directory / "run.txt");
   meta.exceptions(std::ios::failbit | std::ios::badbit);
   meta.imbue(std::locale::classic());
   meta << std::setprecision(17)

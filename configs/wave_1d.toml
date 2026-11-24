@@ -1,0 +1,44 @@
+config_version = 1
+
+[problem]
+type = "wave_1d"
+
+[parameters]
+c = 1.0
+
+[domain]
+x = [0.0, 1.0]
+t = [0.0, 1.0]
+
+[grid]
+dx = 0.01
+dt = 0.005
+
+[solver]
+method = "explicit_central"
+check_stability = true
+check_compatibility = true
+
+[boundaries.left]
+type = "dirichlet"
+source = "constant"
+value = 0.0
+
+[boundaries.right]
+type = "dirichlet"
+source = "constant"
+value = 0.0
+
+[initials.position]
+source = "function"
+expression = "sin(pi * x)"
+
+[initials.velocity]
+source = "constant"
+value = 0.0
+
+[output]
+directory = "../results/wave-1d"
+format = "csv"
+save_every = 20
+fields = ["position", "velocity"]

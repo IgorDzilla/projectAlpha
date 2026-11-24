@@ -5,8 +5,9 @@
 #include <set>
 
 CsvResultWriter::CsvResultWriter(const std::filesystem::path& directory,
-                                 double gamma, std::vector<std::string> fields)
-    : gas_(gamma), fields_(std::move(fields)) {
+                                 double gamma, std::vector<std::string> fields,
+                                 Representation representation)
+    : gas_(gamma), fields_(std::move(fields)), representation_(representation) {
   const std::set<std::string> allowed{"density","momentum","energy","velocity","pressure"};
   std::set<std::string> seen;
   if (fields_.empty()) throw std::invalid_argument("CSV requires at least one field");
@@ -21,13 +22,21 @@ CsvResultWriter::CsvResultWriter(const std::filesystem::path& directory,
   stream_.exceptions(std::ios::failbit | std::ios::badbit);
   stream_.open(directory / "solution.csv");
   stream_.imbue(std::locale::classic());
-  stream_ << std::setprecision(17) << "time,cell,x";
+  stream_ << std::setprecision(17)
+          << (representation_ == Representation::PointSamples ? "time,point,x" : "time,cell,x");
   for (const auto& name : fields_) stream_ << ',' << name;
   stream_ << '\n';
 }
 
 void CsvResultWriter::write(const State<1>& state) {
-  validateEulerLayout(state);
+  if (representation_ == Representation::CellAverages) {
+    validateEulerLayout(state);
+  } else {
+    state.validate();
+    if (state.location() != FieldLocation::CellCenter ||
+        state.names() != std::vector<std::string>{"density", "momentum", "energy"})
+      throw std::invalid_argument("Euler point samples require cell centers: density, momentum, energy");
+  }
   // Вначале проверяем весь слой, чтобы ошибка физики не записала его половину.
   std::vector<EulerPrimitiveState> primitive;
   primitive.reserve(state.mesh().cellCount());

@@ -5,13 +5,14 @@ add_library(numerics STATIC
   src/problems/RiemannProblem1D.cpp
   src/methods/FiniteVolume.cpp
   src/io/CsvResultWriter.cpp
+  src/io/WaveCsvResultWriter.cpp
   src/models/EulerEquations.cpp
   src/methods/riemann/ExactEulerRiemannSolver.cpp
 )
 target_include_directories(numerics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(numerics PUBLIC cxx_std_17)
 
-# Единственная внешняя зависимость газового ввода — заголовок toml.hpp.
+# Заголовок toml.hpp и парсер волновой конфигурации лежат в utils.
 set(TOML_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../utils")
 
 # Пользовательская библиотека сохраняется отдельно от газового приложения.
@@ -30,6 +31,12 @@ target_include_directories(euler-app PUBLIC apps/solver-cli "${TOML_INCLUDE_DIR}
 target_link_libraries(euler-app PUBLIC numerics)
 add_executable(solver-cli apps/solver-cli/main.cpp)
 target_link_libraries(solver-cli PRIVATE euler-app)
+
+add_executable(wave-cli
+  apps/wave-cli/main.cpp
+  apps/wave-cli/WaveRun.cpp
+)
+target_link_libraries(wave-cli PRIVATE config-reader numerics)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -82,4 +89,11 @@ if(BUILD_TESTING)
   target_link_libraries(config-reader-test PRIVATE config-reader)
   add_test(NAME config-reader COMMAND config-reader-test)
   set_tests_properties(config-reader PROPERTIES WORKING_DIRECTORY "${TOML_INCLUDE_DIR}")
+
+  add_executable(wave-test tests/wave-test.cpp apps/wave-cli/WaveRun.cpp)
+  target_include_directories(wave-test PRIVATE apps/wave-cli)
+  target_link_libraries(wave-test PRIVATE config-reader numerics)
+  add_test(NAME wave COMMAND wave-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/../configs/wave_1d.toml"
+    "${CMAKE_CURRENT_BINARY_DIR}/wave-test-results")
 endif()

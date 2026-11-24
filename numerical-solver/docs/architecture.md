@@ -2,6 +2,20 @@
 
 Этот документ описывает прежнюю сеточную архитектуру и план развития по пунктам 2.1–2.10 задания `prac15`. Текущий пользовательский `solver-cli` решает одну задачу Римана напрямую: он не вызывает `FiniteVolume`, `ExplicitEuler` и `ExplicitSolver`. Сеточные классы сохранены в исходниках для отдельных проверок и возможной дальнейшей разработки. Актуальный путь запуска описан в [running.md](running.md).
 
+Отдельный `wave-cli` теперь использует общую сеточную архитектуру:
+
+```text
+TOML v1 -> WaveRun -> CartesianMesh<1> -> WaveProblem1D -> State<1>
+                              -> WaveEquation1D + DirichletBoundary1D
+                              -> CentralDifference1D + CentralWaveStepper
+                              -> ExplicitSolver<1> -> WaveCsvResultWriter
+```
+
+Волновое состояние хранит узловые поля `position`, `velocity` и внутреннее
+`previous_position`. Последнее нужно трёхслойной центральной схеме. Реализованы
+только граничные условия Дирихле и источники `constant`/`function`; другие
+варианты волнового TOML отклоняются до запуска расчёта.
+
 HLL/HLLC/Роу, повышенный порядок, двумерная газодинамика и MPI/OpenMP относятся к развитию проекта. Ниже для них указан способ включения в существующую структуру. Пустые заголовки в дереве обозначают места расширения, а не готовые реализации.
 
 ## 2.1. Модули и зависимости
@@ -17,7 +31,7 @@ HLL/HLLC/Роу, повышенный порядок, двумерная газ�
 | Пространственная схема и CFL | `SpatialOperator`, `FiniteVolume`: потоки на гранях, правые части для ячеек и допустимый шаг времени |
 | Интегратор и расчёт | `TimeIntegrator`, `ExplicitEuler`, `Solver`, `ExplicitSolver`: один шаг, проверка нового состояния, цикл до конечного времени |
 | Ввод и управление | `EulerConfig`, `EulerRun`, `main.cpp`: чтение TOML, создание объектов и запуск |
-| Вывод | `ResultWriter`, `CsvResultWriter`: запись состояния через наблюдатель, переданный в `Solver::run` |
+| Вывод | `ResultWriter`, `CsvResultWriter`: запись состояния; точный решатель передаёт точечные профили напрямую, сеточный расчёт может передавать их через наблюдатель `Solver::run` |
 | Постобработка | `plot_toro.py`: чтение CSV, графики и отчёт; численный решатель не вызывается |
 | Проверки | `tests/`, пять общих TOML в `configs/`; тесты связывают модули, но модули от тестов не зависят |
 
@@ -245,19 +259,19 @@ projectAlpha/
     │   │   ├── Mesh.hpp               # интерфейс сетки и CartesianMesh
     │   │   ├── Field.hpp              # массив одной компоненты и положение данных
     │   │   ├── State.hpp              # компоненты состояния и время
-    │   │   └── BoundaryCondition.hpp  # заготовка граничных условий
+    │   │   └── BoundaryCondition.hpp  # DirichletBoundary1D
     │   ├── models/
     │   │   ├── EulerState.hpp         # состояния, поток и доступ к полям Эйлера
     │   │   ├── EulerEquations.hpp     # физические операции идеального газа
     │   │   ├── Transport.hpp          # заготовка переноса
     │   │   ├── HeatEquation.hpp       # заготовка теплопроводности
-    │   │   └── WaveEquation.hpp       # заготовка волновой модели
+    │   │   └── WaveEquation.hpp       # скорость волны и ускорение
     │   ├── problems/RiemannProblem1D.hpp # начальный разрыв и его проекция на сетку
     │   ├── methods/
     │   │   ├── SpatialOperator.hpp    # интерфейс пространственной правой части и CFL
     │   │   ├── FiniteVolume.hpp       # схема Годунова в 1D и кэш потоков
     │   │   ├── Upwind.hpp             # заготовка противопоточной схемы
-    │   │   ├── CentralDifference.hpp  # заготовка центральных разностей
+    │   │   ├── CentralDifference.hpp  # центральные разности для волны
     │   │   ├── fluxes/GodunovFlux.hpp # поток через точное решение Римана
     │   │   ├── fluxes/RusanovFlux.hpp # заготовка потока Русанова
     │   │   └── riemann/ExactEulerRiemannSolver.hpp # локальный точный решатель
@@ -265,7 +279,7 @@ projectAlpha/
     │   │   ├── TimeIntegrator.hpp     # интерфейс временного шага
     │   │   ├── ExplicitEuler.hpp      # явный Эйлер
     │   │   ├── RungeKutta4.hpp        # заготовка RK4
-    │   │   └── CentralWaveStepper.hpp # заготовка волнового интегратора
+    │   │   └── CentralWaveStepper.hpp # трёхслойная волновая схема
     │   ├── solvers/
     │   │   ├── Solver.hpp             # интерфейс полного расчёта и наблюдатель
     │   │   ├── ExplicitSolver.hpp     # управление явными шагами и остановкой

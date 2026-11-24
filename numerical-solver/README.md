@@ -1,4 +1,32 @@
-# Точная задача Римана для идеального газа
+# Численные решатели
+
+## Одномерное волновое уравнение
+
+`wave-cli` решает `u_tt = c²u_xx` явной центральной схемой на равномерной
+сетке. Сейчас поддерживаются заданные смещения на концах (`dirichlet`) и источники
+`constant`/`function` для начальных и граничных значений. Шаг обязан
+удовлетворять `c·dt/dx ≤ 1`. Скорость в CSV на первом слое равна заданной
+начальной скорости, затем оценивается обратной разностью по времени.
+
+Из каталога `project Alpha`:
+
+```sh
+cmake -S numerical-solver -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target wave-cli
+./build/wave-cli configs/wave_1d.toml --output-dir results/wave-example
+```
+
+В `results/wave-example/solution.csv` находятся колонки `t,x,position,velocity`.
+Первый и последний слои записываются всегда, промежуточные — через
+`output.save_every` шагов. Каталог вывода должен быть новым или пустым.
+
+Внутри расчёт проходит через `CartesianMesh<1>`, узловые `Field` в `State<1>`,
+`WaveProblem1D`, `WaveEquation1D`, `CentralDifference1D`, `CentralWaveStepper`,
+общий `ExplicitSolver<1>` и `WaveCsvResultWriter`. Третье поле состояния,
+`previous_position`, хранит прошлый временной слой для центральной формулы;
+в CSV оно не выводится.
+
+## Задача Римана для идеального газа
 
 `solver-cli` читает два постоянных состояния газа слева и справа от разрыва,
 один раз решает задачу Римана и отбирает точный профиль в заданный момент времени.
@@ -31,6 +59,7 @@ configs/toro_1.toml
   -> main.cpp -> EulerConfig.cpp -> EulerRun.cpp
   -> ExactEulerRiemannSolver::solve(left, right)       один раз
   -> ExactEulerRiemannSolver::sample(solution, x/t)   для точек профиля
+  -> State<1> (CellCenter) -> CsvResultWriter          сохранение выборок
   -> solution.csv + run.txt -> plot_toro.py
 ```
 
