@@ -36,13 +36,12 @@ cmake --build build --target wave-cli
 
 ## Быстрый запуск
 
-Из каталога `project Alpha`:
+Из корня репозитория:
 
 ```sh
 cmake -S numerical-solver -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target solver-cli
 ./build/solver-cli configs/toro_1.toml --output-dir results/sod-1
-python3 plot_toro.py results/sod-1
 ```
 
 Каталог результата должен быть новым или пустым. `solution.csv` содержит
@@ -50,7 +49,8 @@ python3 plot_toro.py results/sod-1
 `run.txt` содержит найденные `p_star`, `u_star`, типы и скорости волн. Графики
 записываются в `results/sod-1/plots/`. Для Python нужны NumPy и Matplotlib.
 
-[Подробная инструкция](docs/running.md).
+[Подробная инструкция](docs/running.md) · [Карта модулей](docs/README.md).
+Для постобработки см. [форматы результатов](docs/results.md#python).
 
 ## Рабочий путь
 

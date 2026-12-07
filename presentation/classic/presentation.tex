@@ -1,0 +1,417 @@
+% !TeX program = xelatex
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage{fontspec,polyglossia}
+\setdefaultlanguage{russian}
+\usefonttheme{professionalfonts}
+\setmainfont{Lato}
+\setsansfont{Lato}
+\setmonofont{DejaVu Sans Mono}[Scale=0.82]
+\usepackage{amsmath,amssymb,booktabs,graphicx,listings,tikz,fancyvrb,anyfontsize}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\definecolor{background}{RGB}{255,255,255}
+\definecolor{primary}{RGB}{30,54,90}
+\definecolor{secondary}{RGB}{80,104,131}
+\definecolor{accent}{RGB}{198,94,58}
+\definecolor{lightbg}{RGB}{248,249,251}
+\definecolor{bodytext}{RGB}{38,42,50}
+\setbeamercolor{normal text}{fg=bodytext,bg=background}
+\setbeamercolor{structure}{fg=primary}
+\setbeamercolor{frametitle}{fg=white,bg=primary}
+\setbeamercolor{footline}{fg=white,bg=primary}
+\setbeamerfont{frametitle}{series=\bfseries,size=\large}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=9mm,text margin right=9mm}
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip
+  \begin{beamercolorbox}[wd=\paperwidth,ht=3.2ex,dp=1.5ex,leftskip=9mm]{frametitle}
+    \usebeamerfont{frametitle}\insertframetitle
+  \end{beamercolorbox}
+  \nointerlineskip\hbox{\hspace*{-9mm}\color{accent}\rule{\paperwidth}{1.2pt}}\vskip0.4em
+}
+\setbeamertemplate{footline}{%
+  \hbox{\color{accent}\rule{\paperwidth}{0.45pt}}\nointerlineskip
+  \begin{beamercolorbox}[wd=\paperwidth,ht=2.5ex,dp=1.1ex,leftskip=5mm,rightskip=5mm]{footline}
+    \tiny Практика §15 · вариант 1\hfill
+    \currentsection\hfill
+    \insertframenumber\,/\,\inserttotalframenumber
+  \end{beamercolorbox}
+}
+\newcommand{\currentsection}{Решатель Римана и архитектура комплекса}
+\newcommand{\sectiontag}[1]{\gdef\currentsection{#1}}
+\newcommand{\variant}[2]{#1}
+\lstset{basicstyle=\ttfamily\fontsize{8}{10.2}\selectfont,
+  columns=fullflexible,keepspaces=true,showstringspaces=false,
+  literate={-}{{\char45}}1,
+  frame=single,framerule=0.3pt,rulecolor=\color{secondary!35},
+  backgroundcolor=\color{lightbg},keywordstyle=\color{primary}\bfseries}
+\newcommand{\cover}{%
+  {\setbeamertemplate{footline}{}\begin{frame}[plain]
+    \vfill\begin{center}
+      {\small\color{secondary}Практика к §15 · вариант 1}\\[1em]
+      {\color{accent}\rule{0.76\textwidth}{1.3pt}}\\[0.8em]
+      {\LARGE\bfseries\color{primary}Точный решатель задачи Римана}\\[0.7em]
+      {\large\color{secondary}и архитектура программного комплекса}\\[0.9em]
+      {\color{accent}\rule{0.76\textwidth}{1.3pt}}
+    \end{center}\vfill\begin{center}
+      {\small Гайдамак В.\,К. · Козельский И.\,В. · Максимов Т.\,Д.}\\[5pt]
+      {\footnotesize ноябрь 2026}
+    \end{center}\vfill
+  \end{frame}}
+}
+\title{Точный решатель задачи Римана и архитектура программного комплекса}
+\hypersetup{pdfauthor={Гайдамак В.К., Козельский И.В., Максимов Т.Д.}}
+\graphicspath{{assets/}}
+\everydisplay{\abovedisplayskip=4pt\belowdisplayskip=4pt\abovedisplayshortskip=2pt\belowdisplayshortskip=2pt}
+\newcommand{\treefont}{\ttfamily\fontsize{6.8}{7.5}\selectfont}
+\setbeamertemplate{itemize items}[circle]
+
+% TOML: ключи, строки, числа и секции различаются цветом.
+\definecolor{tomlstring}{RGB}{43,105,82}
+\definecolor{tomlnumber}{RGB}{148,73,39}
+\lstdefinelanguage{TOML}{
+  sensitive=true,
+  morestring=[b]",
+  morecomment=[l]{\#},
+  morekeywords={config_version,problem,type,parameters,gamma,domain,x,t,grid,cells,points,
+    initials,discontinuity,left,right,density,velocity,pressure,boundaries,
+    solver,method,flux,integrator,cfl,exact,max_iterations,pressure_rtol,output,directory,format},
+  keywordstyle=\color{primary}\bfseries,
+  stringstyle=\color{tomlstring},
+  commentstyle=\color{secondary},
+  literate=*
+    {-}{{\char45}}1
+    {0}{{{\color{tomlnumber}0}}}1 {1}{{{\color{tomlnumber}1}}}1
+    {2}{{{\color{tomlnumber}2}}}1 {3}{{{\color{tomlnumber}3}}}1
+    {4}{{{\color{tomlnumber}4}}}1 {5}{{{\color{tomlnumber}5}}}1
+    {6}{{{\color{tomlnumber}6}}}1 {7}{{{\color{tomlnumber}7}}}1
+    {8}{{{\color{tomlnumber}8}}}1 {9}{{{\color{tomlnumber}9}}}1
+    {[initials]}{{{\color{accent}\bfseries[initials]}}}{10}
+    {[boundaries]}{{{\color{accent}\bfseries[boundaries]}}}{12}
+    {[solver]}{{{\color{accent}\bfseries[solver]}}}{8}
+    {[output]}{{{\color{accent}\bfseries[output]}}}{8}
+}
+
+\begin{document}
+\cover
+
+\sectiontag{1.1 / ПОСТАНОВКА ЗАДАЧИ}
+\begin{frame}{Задача Римана для идеального газа}
+\begin{columns}[T,totalwidth=\textwidth]
+\begin{column}{0.53\textwidth}
+\[
+\boxed{\frac{\partial Q}{\partial t}+\frac{\partial F(Q)}{\partial x}=0.}
+\]
+\[
+Q=\begin{pmatrix}\rho\\\rho u\\\rho E\end{pmatrix},\qquad
+F=\begin{pmatrix}\rho u\\\rho u^2+p\\u(\rho E+p)\end{pmatrix}.
+\]
+\small Идеальный газ, $\gamma=1.4$:
+\[
+p=(\gamma-1)\rho e,\qquad E=e+\frac{u^2}{2}.
+\]
+\[
+a=\sqrt{\frac{\gamma p}{\rho}}.
+\]
+\end{column}
+\begin{column}{0.42\textwidth}
+\small Начальные состояния $W=(\rho,u,p)$:
+\[
+W(x,0)=\begin{cases}W_L,&x<x_0,\\W_R,&x>x_0.\end{cases}
+\]
+$x\in[0,1]$, $x_0=0.5$.
+\medskip
+
+Решение: две нелинейные волны и контакт между ними.
+\medskip
+
+На контакте общие $p_*,u_*$; плотности $\rho_{*L},\rho_{*R}$ могут различаться.
+\end{column}
+\end{columns}
+\medskip
+\small Нелинейная волна — ударная волна (УВ) или волна разрежения (ВР).
+\end{frame}
+
+\sectiontag{1.2 / ДАВЛЕНИЕ И ВОЛНЫ}
+\begin{frame}{Давление между волнами: GUESSP и Ньютон}
+\[
+\boxed{f(p)=f_L(p)+f_R(p)+u_R-u_L=0.}
+\]
+\begin{columns}[T,totalwidth=\textwidth]
+\begin{column}{0.54\textwidth}
+\small\textbf{Уточнение давления}
+\[
+p^{n+1}=p^n-\frac{f(p^n)}{f'_L(p^n)+f'_R(p^n)}.
+\]
+Старт GUESSP: акустическая оценка, две ВР или две УВ.
+\medskip
+
+Критерий остановки:
+\[
+\boxed{\frac{2|p^{n+1}-p^n|}{p^{n+1}+p^n}<10^{-6}.}
+\]
+\end{column}
+\begin{column}{0.42\textwidth}
+\small\textbf{Ветви и допустимость}
+\[
+\begin{aligned}
+p_*>p_K&\Rightarrow\text{УВ},\\
+p_*<p_K&\Rightarrow\text{ВР}.
+\end{aligned}
+\]
+Если новое давление $\le0$ или неконечно, берём половину прежнего.
+\medskip
+
+До итераций проверяем вакуум:
+\[
+u_R-u_L\geq\frac{2(a_L+a_R)}{\gamma-1}.
+\]
+\end{column}
+\end{columns}
+\end{frame}
+
+\sectiontag{1.2 / ОТБОР РЕШЕНИЯ И ПОТОК}
+\begin{frame}[fragile]{Отбор состояния и поток через грань}
+\begin{columns}[T,totalwidth=\textwidth]
+\begin{column}{0.57\textwidth}
+\begin{lstlisting}[language=C++]
+ExactEulerRiemannSolver solver(gamma);
+auto r = solver.solve(left, right);
+auto w = solver.sample(r, S);
+
+EulerEquations gas(gamma);
+auto f = gas.physicalFlux(
+    solver.sample(r, 0.0));
+\end{lstlisting}
+\small\texttt{RiemannSolution}: промежуточные состояния, типы и скорости волн, число итераций.
+\end{column}
+\begin{column}{0.39\textwidth}
+\[
+\boxed{S=\frac{x-x_0}{t-t_0},\quad W=W(S).}
+\]
+\small\texttt{sample()} выбирает область; внутри веера состояние меняется непрерывно.
+\medskip
+
+Для неподвижной грани:
+\[
+\boxed{F_{i+1/2}=F\bigl(W(0)\bigr).}
+\]
+\end{column}
+\end{columns}
+\medskip
+\footnotesize Поток нужен схеме Годунова; точный профиль строится прямым отбором \texttt{sample()}.
+\end{frame}
+
+\sectiontag{1.3 / ПЯТЬ ТЕСТОВ ТОРО}
+\begin{frame}{Проверка по таблице Торо}
+\small Для каждой задачи: четыре промежуточные величины, типы и скорости волн.
+\medskip
+\begin{center}
+\fontsize{8.3}{10.5}\selectfont\setlength{\tabcolsep}{4.1pt}
+\begin{tabular}{crrrrccr}
+\toprule
+Тест & $p_*$ & $u_*$ & $\rho_{*L}$ & $\rho_{*R}$ & Волны L / R & GUESSP & $N$\\
+\midrule
+1 & 0.30313 & 0.927453 & 0.42632 & 0.26557 & ВР / УВ & две УВ & 3 \\
+2 & 0.00189387 & 0 & 0.02185 & 0.02185 & ВР / ВР & две ВР & 1 \\
+3 & 460.894 & 19.5975 & 0.57506 & 5.99924 & ВР / УВ & две УВ & 5 \\
+4 & 46.095 & -6.19633 & 5.99242 & 0.57511 & УВ / ВР & две УВ & 5 \\
+5 & 1691.65 & 8.68977 & 14.28235 & 31.04260 & УВ / УВ & две УВ & 4 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\medskip
+\small Все 20 значений в допуске; $N$ — число итераций Ньютона:
+\[
+|q-q_{\mathrm{Toro}}|\leq a_{\mathrm{tol}}+2\cdot10^{-6}|q_{\mathrm{Toro}}|.
+\]
+\small GUESSP — стартовая оценка; итоговые волны определяются найденным $p_*$.
+\medskip
+
+\footnotesize $a_{\mathrm{tol}}$ учитывает округление опубликованных значений Торо.
+\variant{}{\hfill{\fontsize{6.5}{8}\selectfont\ttfamily\color{secondary}ПРОТ\redactchars[accent]{1}КОЛ TORO}}
+\end{frame}
+
+\sectiontag{1.4 / ШЕСТЬ ПРОФИЛЕЙ}
+\begin{frame}{Задача Сода: шесть величин точного решения}
+\small $t=0.25$; 2001 точка отбора. УВ — сплошная, контакт — штрих, края ВР — точки.
+\begin{center}
+\includegraphics[width=0.99\linewidth,height=0.72\textheight,keepaspectratio]{sod_profiles.pdf}
+\end{center}
+\vspace{-1mm}
+\footnotesize На контакте $p,u$ непрерывны; скачок $\rho$ меняет $e$, $a$ и $s$.\\[2pt]
+В разрежении $s$ постоянно; за ударной волной $s$ выше, чем перед ней.
+\end{frame}
+
+\sectiontag{1.4 / ДИАГРАММЫ ВОЛН}
+\begin{frame}{Задача Сода: диаграммы x–t и p–u}
+\small $p_R=0.1<p_*\approx0.30313<p_L=1$: слева разрежение, справа удар.
+\begin{center}
+\includegraphics[width=0.99\linewidth,height=0.62\textheight,keepaspectratio]{sod_diagrams.pdf}
+\end{center}
+\footnotesize На x–t: УВ — сплошная, контакт — штрих. На p–u: УВ — сплошная, ВР — штрих; пересечение даёт $(u_*,p_*)$.
+\end{frame}
+
+\sectiontag{2 / ОБЩАЯ АРХИТЕКТУРА}
+\begin{frame}{Архитектура расчётного комплекса}
+\begingroup\centering
+\resizebox{\variant{0.99}{0.93}\textwidth}{!}{%
+\begin{tikzpicture}[
+  yscale=0.9,
+  block/.style={draw=primary!65,fill=lightbg,line width=.5pt,
+    text width=27mm,minimum height=8mm,align=center,
+    font=\fontsize{7.5}{8.7}\selectfont,inner sep=3pt},
+  sideblock/.style={block,text width=24mm},
+  datanode/.style={block,text width=22mm},
+  link/.style={-{Stealth[length=1.7mm]},draw=secondary,line width=.65pt},
+  optional/.style={link,dashed,draw=accent!85},
+  note/.style={font=\fontsize{6.5}{7.6}\selectfont,text=secondary,fill=background,inner sep=1pt}]
+% Ввод и управляющая вертикаль.
+\node[block] (config) at (0,0) {Конфигурация\\или API};
+\node[block] (assembly) at (4.5,0) {Сборка задачи\\выбор реализаций};
+\node[block] (solver) at (4.5,-1.25) {\texttt{Solver}\\управление расчётом\\{\fontsize{6.3}{7.3}\selectfont хранит и изменяет State}};
+\node[block] (method) at (4.5,-3.5) {Численный метод\\\texttt{SpatialOperator}\\{\fontsize{6.3}{7.3}\selectfont модель, границы, Mesh}};
+% Постановка: отдельная левая колонка.
+\node[block] (problem) at (0,-1.25) {\texttt{Problem}\\постановка задачи};
+\node[block] (initial) at (0,-2.4) {Начальные данные};
+\node[block] (model) at (0,-3.5) {\texttt{Model}\\уравнения и параметры};
+\node[block,dashed,draw=accent!75] (boundary) at (0,-4.6) {\texttt{BoundaryCondition}*\\условия на границе};
+% Условный интегратор не пересекает основную вертикаль.
+\node[sideblock] (integrator) at (7.4,-2.0) {\texttt{TimeIntegrator}\\если требуется\\интегрирование};
+% Вывод и режим исполнения: отдельная правая колонка.
+\node[block] (observer) at (10.5,-1.25) {Наблюдатель\\снимок \texttt{State}};
+\node[block] (writer) at (10.5,-2.5) {\texttt{ResultWriter}\\формат результата};
+\node[block,dashed,draw=accent!75] (execution) at (10.5,-4.05) {Режим исполнения*\\последовательный\\MPI / OpenMP};
+% Общие данные внизу.
+\node[datanode] (state) at (4.5,-5.55) {\texttt{State}\\состояние и время};
+\node[datanode] (field) at (7.5,-5.55) {\texttt{Field}\\компонента состояния};
+\node[datanode] (mesh) at (10.5,-5.55) {\texttt{Mesh}\\геометрия и индексы};
+\begin{scope}[on background layer]
+\node[draw=secondary!35,fill=lightbg!40!background,rounded corners=2pt,
+  fit=(problem)(initial)(model)(boundary),inner xsep=8pt,inner ysep=5pt] (taskgroup) {};
+\node[draw=secondary!35,fill=lightbg!40!background,rounded corners=2pt,
+  fit=(state)(field)(mesh),inner sep=5pt,
+  label={[font=\fontsize{6.5}{8}\selectfont,text=secondary]below:Общие данные}] {};
+\end{scope}
+% Единственная основная цепочка управления.
+\draw[link] (config)--(assembly);
+\draw[link] (assembly)--(solver);
+\draw[link] (solver)--(method);
+\draw[link] (method)--node[note,right] {$dQ/dt$}(state);
+% Сборка выбирает постановку и формат вывода; каждый маршрут имеет свой канал.
+\draw[link] (assembly.south west)-|(2.15,-1.25)--(problem.east);
+\draw[link] (assembly.east)--(12.45,0)--(12.45,-2.5)--(writer.east);
+% Внутреннее дерево Problem: общий ствол и три короткие ветви.
+\draw[draw=secondary,line width=.65pt] (problem.west)--(-1.9,-1.25)--(-1.9,-4.6);
+\draw[link] (-1.9,-2.4)--(initial.west);
+\draw[link] (-1.9,-3.5)--(model.west);
+\draw[optional] (-1.9,-4.6)--(boundary.west);
+\draw[link] (method.west)--(model.east);
+% Начальные и граничные данные задают State; остальные зависимости перечислены в методе.
+\draw[link] (taskgroup.south)--(0,-5.55)--node[note,above]{инициализация}(state.west);
+% Интегратор — боковая ветвь с ясным входом и отдельным возвратом.
+\fill[secondary] (4.5,-2.0) circle (1pt);
+\draw[optional] (4.5,-2.0)--(integrator.west);
+\draw[optional] (integrator.south)--(7.4,-2.7)--(5.3,-2.7)--([xshift=8mm]method.north);
+% Вывод не проходит через вычислительные блоки.
+\draw[link] (solver.east)--(observer.west);
+\draw[link] (observer)--(writer);
+% Параллельное исполнение подключается к операциям метода.
+\draw[optional] (method.east)--(8.2,-3.5)--(8.2,-4.05)--(execution.west);
+% Внутреннее устройство состояния — без дополнительных внешних проводов.
+\draw[link] (state)--(field);
+\draw[link] (field)--(mesh);
+\end{tikzpicture}%
+}
+\par\endgroup
+\vspace{1mm}
+{\fontsize{6.5}{8}\selectfont Пунктир — подключение по необходимости; * — проектируемые модули.}
+\end{frame}
+
+\sectiontag{2 / ВХОДНЫЕ ДАННЫЕ}
+\begin{frame}[fragile]{Конфигурация одного расчёта}
+\begin{columns}[T,totalwidth=\textwidth]
+\begin{column}{0.59\textwidth}
+\small\textbf{Пример TOML v3: задача Сода}
+\begin{lstlisting}[language=TOML,basicstyle=\ttfamily\fontsize{7}{8.3}\selectfont]
+config_version = 3
+problem = { type = "euler_1d" }
+parameters = { gamma = 1.4 }
+domain = { x = [0.0, 1.0], t = [0.0, 0.25] }
+grid = { points = 2001 }
+[initials]
+type = "riemann"
+discontinuity = 0.5
+left = { density = 1, velocity = 0, pressure = 1 }
+right = { density = 0.125, velocity = 0, pressure = 0.1 }
+[solver]
+method = "exact_riemann"
+exact = { pressure_rtol = 1e-6, max_iterations = 100 }
+[output]
+directory = "results/sod"
+format = "csv"
+\end{lstlisting}
+\end{column}
+\begin{column}{0.37\textwidth}
+\small\textbf{Точное решение}
+\medskip
+\begin{enumerate}\fontsize{9}{11}\selectfont\itemsep4pt
+\item Найти $p_*,u_*$ по $W_L,W_R,\gamma$.
+\item Определить состояния и скорости волн.
+\item Для каждой точки вычислить луч $S$.
+\item Отобрать $W(S)$ и вычислить остальные поля.
+\end{enumerate}
+\smallskip
+\[
+\boxed{S=\frac{x-x_0}{t_{out}-t_0}.}
+\]
+\centering\footnotesize Число точек меняет подробность профиля, но не найденное $p_*$.
+\end{column}
+\end{columns}
+\end{frame}
+
+\sectiontag{2 / СБОРКА И РАЗВИТИЕ}
+\begin{frame}[fragile]{Сборка, проверка и развитие комплекса}
+\begin{columns}[T,totalwidth=\textwidth]
+\begin{column}{0.52\textwidth}
+\small\textbf{C++17, CMake; проверено GCC 13.3}
+\medskip
+
+\footnotesize Статические библиотеки: \texttt{numerics}, \texttt{euler-app}, \texttt{config-reader}.
+\medskip
+
+Из каталога \texttt{projectAlpha}:
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{7}{9}\selectfont]
+cmake -S numerical-solver -B build \
+  -DBUILD_TESTING=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+cmake --build build --target toro-plots
+\end{lstlisting}
+\small 11 проверок CTest пройдены.
+\smallskip
+
+\footnotesize Графики: Python, NumPy и Matplotlib.
+\end{column}
+\begin{column}{0.44\textwidth}
+\small\textbf{Проект развития}
+\smallskip
+
+\footnotesize Единый интерфейс потока — точка подключения новых решателей.
+\smallskip
+\begin{itemize}\fontsize{9}{11}\selectfont\itemsep3pt
+\item Точный поток $\to$ HLL/HLLC/Роу.
+\item Первый порядок $\to$ реконструкция и ограничители.
+\item Размерность: 1D $\to$ 2D.
+\item Режим: последовательный $\to$ MPI/OpenMP.
+\item Вывод: CSV $\to$ VTK.
+\end{itemize}
+\end{column}
+\end{columns}
+\medskip
+\footnotesize MPI: обмен граничными слоями и общий $\min\Delta t$; OpenMP: независимые грани.
+\smallskip
+
+\href{../toro_results.pdf}{\color{accent}\footnotesize Полные результаты пяти тестов: таблицы и 15 рисунков.}
+\end{frame}
+
+\end{document}

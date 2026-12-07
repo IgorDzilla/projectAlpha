@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+
 """Графики Торо: прямое точное решение solver-cli и эталонные тесты."""
 import argparse
 import csv
@@ -25,7 +25,7 @@ GUESS = {"linearized": "акустическая", "two-rarefactions": "две �
 ERROR_COLUMNS = ["quantity", "actual", "reference", "absolute_error", "relative_error", "tolerance", "passed"]
 
 
-@dataclass
+
 class Case:
     directory: Path
     meta: dict
@@ -37,24 +37,6 @@ class Case:
     curves: np.ndarray = None
     errors: list = None
 
-    @property
-    def exact(self):
-        return self.errors is not None
-
-    @property
-    def direct_exact(self):
-        return self.meta.get("method") == "exact_riemann"
-
-    @property
-    def name(self):
-        return self.directory.name
-
-    @property
-    def title(self):
-        suffix = self.meta.get("test", self.name.rsplit("_", 1)[-1])
-        number = int(suffix) if suffix.isdigit() else 0
-        return f"Торо {number}: {TITLES[number]}" if number in TITLES else self.name
-
 
 def number(meta, key):
     value = float(meta[key])
@@ -64,6 +46,7 @@ def number(meta, key):
 
 
 def table(path):
+    # CSV из одной строки тоже должен оставаться массивом, а не скаляром NumPy.
     data = np.atleast_1d(np.genfromtxt(path, names=True, delimiter=",", encoding="utf-8"))
     if any(not np.all(np.isfinite(data[k])) for k in data.dtype.names):
         raise ValueError(f"{path}: нечисловые значения")
@@ -72,10 +55,12 @@ def table(path):
 
 def grid(data, points):
     index = "point" if "point" in data.dtype.names else "cell"
+    # Сортируем сначала по времени, внутри слоя — по номеру точки.
     data = data[np.lexsort((data[index], data["time"]))]
     cells = data[index].reshape(-1, points)
     times = data["time"].reshape(-1, points)
     x = data["x"].reshape(-1, points)
+    # reshape допустим только для полных слоёв с одинаковыми координатами.
     if not np.all(cells == np.arange(points)) or not np.all(times == times[:, :1]):
         raise ValueError("Неполный слой, повторные ячейки или смешанные времена")
     if not np.all(x == x[:1]) or np.any(np.diff(times[:, 0]) <= 0):
@@ -85,6 +70,7 @@ def grid(data, points):
 
 
 def physical(values):
+    # Для рассматриваемых решений без вакуума rho и p строго положительны.
     for key in ("density", "pressure"):
         if key in values and np.any(values[key] <= 0):
             raise ValueError(f"{key}: требуются положительные значения")
@@ -92,20 +78,24 @@ def physical(values):
 
 def read_case(directory):
     if (directory / "profile.csv").exists():
+        # Пункт 1.4: готовые данные из riemann-test; физику решения считает C++.
         with (directory / "summary.csv").open(encoding="utf-8") as f:
             meta = dict(list(csv.reader(f))[1:])
         with (directory / "errors.csv").open(encoding="utf-8") as f:
             errors = list(csv.DictReader(f))
+        # Не строим отчёт с успешным статусом по непройденному тесту.
         if meta["passed"] != "1" or len(errors) != 4 or any(r["passed"] != "1" for r in errors):
             raise ValueError(f"{directory}: точный тест Торо не пройден")
         profile = table(directory / "profile.csv")
         data = table(directory / "density_xt.csv")
         times, xt_x, fields = grid(data, len(np.unique(data["x"])))
+        # У профиля один момент tout; поле плотности x-t имеет собственные времена.
         values = {k: profile[k][None, :] for k in profile.dtype.names if k in LABELS}
         physical(values); physical(fields)
         return Case(directory, meta, times, profile["x"], values, xt_x, fields["density"],
                     table(directory / "wave_curves.csv"), errors)
 
+    # Вывод CLI: solution.csv и параметры запуска run.txt.
     meta = dict(line.split("=", 1) for line in (directory / "run.txt").read_text().splitlines() if line.strip())
     if meta.get("status") != "complete":
         raise ValueError(f"{directory}: требуется status=complete")
@@ -128,16 +118,19 @@ def read_case(directory):
     physical(values)
 
     def derived(key, value):
+        # Если поле уже записано, сверяем его; если отсутствует — восстанавливаем.
         if not np.all(np.isfinite(value)) or (key in values and not np.allclose(values[key], value, rtol=1e-8, atol=1e-12)):
             raise ValueError(f"{key}: физические поля не согласованы с консервативными")
         values.setdefault(key, value)
 
     with np.errstate(over="raise", divide="raise", invalid="raise"):
+        # В CSV energy — rho*E на объём: перед восстановлением p вычитаем кинетику.
         if {"density", "momentum"} <= values.keys():
             derived("velocity", values["momentum"] / values["density"])
         if {"density", "velocity", "energy"} <= values.keys():
             derived("pressure", (gamma - 1) * (values["energy"] - .5 * values["density"] * values["velocity"]**2))
         physical(values)
+        # e — энергия на массу; s=p/rho^gamma монотонно связана с энтропией газа.
         if {"density", "pressure"} <= values.keys():
             derived("internal_energy", values["pressure"] / values["density"] / (gamma - 1))
             derived("sound_speed", np.sqrt(gamma * values["pressure"] / values["density"]))
@@ -151,6 +144,7 @@ def heading(fig, case, subtitle):
 
 
 def waves(case):
+    # Скорости уже найдены решателем и записаны C++; Python только читает их.
     for side in ("left", "right"):
         yield side, case.meta[side + "_type"] == "shock", number(case.meta, side + "_head"), number(case.meta, side + "_tail")
 
@@ -158,13 +152,15 @@ def waves(case):
 def profiles(case):
     fields = [k for k in LABELS if k in case.values and k not in ("momentum", "energy")]
     fields = fields or list(case.values)
-    fig, axes = plt.subplots((len(fields)+1)//2, 2, figsize=(12, 3*((len(fields)+1)//2)+1.2), squeeze=False)
+    rows = (len(fields)+1)//2
+    fig, axes = plt.subplots(rows, 2, figsize=(12, 3*rows+1.2), squeeze=False)
     heading(fig, case, "Точное решение" if case.exact or case.direct_exact else "Годунов первого порядка")
     for ax, key in zip(axes.flat, fields):
         if not case.exact and len(case.times) > 1:
             ax.plot(case.x, case.values[key][0], color=GRAY, ls="--", label="Начальное")
         ax.plot(case.x, case.values[key][-1], color=BLUE, label="Конечное")
         if case.exact or case.direct_exact:
+            # Фронт со скоростью D находится в x0+D*(t-t0); контакт движется с u*.
             for _, shock, head, tail in waves(case):
                 for speed in ([head] if shock else [head, tail]):
                     ax.axvline(number(case.meta, "x0") + speed*np.ptp(case.times), color=GRAY, lw=.8, ls="-" if shock else ":")
@@ -184,6 +180,7 @@ def profiles(case):
 
 
 def time_edges(times):
+    # Границы цветных полос между отсчётами; это не шаги временной схемы.
     return np.r_[times[0], (times[:-1]+times[1:])/2, times[-1]]
 
 
@@ -196,6 +193,7 @@ def xt_diagram(case):
         key = "density" if case.xt_rho is not None else next(iter(case.values))
         values = case.xt_rho if case.xt_rho is not None else case.values[key]
         xedges = time_edges(case.xt_x) if case.exact else np.linspace(number(case.meta, "x_min"), number(case.meta, "x_max"), len(case.xt_x)+1)
+        # Логарифмическая шкала цвета различает плотности при сильном перепаде.
         norm = LogNorm(values.min(), values.max()) if values.min() > 0 and values.max()/values.min() > 20 else None
         ax.grid(False)
         image = ax.pcolormesh(xedges, time_edges(case.times), values, cmap="YlGnBu", norm=norm, rasterized=True)
@@ -203,9 +201,11 @@ def xt_diagram(case):
         if case.exact:
             x0, elapsed = number(case.meta, "x0"), case.times-case.times[0]
             for _, shock, head, tail in waves(case):
+                # Веер: голова, хвост и семь промежуточных характеристик.
                 for speed in ([head] if shock else np.linspace(head, tail, 9)):
                     ax.plot(x0+speed*elapsed, case.times, color=".25", lw=1.2 if shock or speed in (head, tail) else .5)
             ax.plot(x0+number(case.meta, "contact")*elapsed, case.times, color=RED, ls="--", lw=1.3)
+            # Подписи исходных и звёздных областей ставим между соответствующими лучами.
             for side, star, level in (("left", False, .82), ("left", True, .68), ("right", True, .48), ("right", False, .82)):
                 dt = level*np.ptp(case.times)
                 boundary = number(case.meta, side + ("_tail" if star else "_head"))
@@ -227,9 +227,11 @@ def pu_diagram(case):
     heading(fig, case, "Волновые кривые p–u" if case.exact else
             "Точный профиль p–u" if case.direct_exact else "Состояния ячеек p–u")
     if case.exact:
+        # Кривые uL-fL(p), uR+fR(p) получены в C++; пересечение даёт u*,p*.
         p = case.curves["p"]
         for side, color in (("left", BLUE), ("right", RED)):
             pk = number(case.meta, side + "_p")
+            # Ветвь выбирается сравнением пробного p с исходным давлением этой стороны.
             for mask, style, kind in ((p <= pk, "--", "ВР"), (p >= pk, "-", "УВ")):
                 label = ("Левая" if side == "left" else "Правая") + ": " + kind
                 ax.plot(case.curves["u_"+side][mask], p[mask], color=color, ls=style, label=label)
@@ -238,13 +240,9 @@ def pu_diagram(case):
             ax.annotate("$W_L$" if side == "left" else "$W_R$", (u, pk), xytext=(5, 7), textcoords="offset points")
         ax.scatter(number(case.meta, "u_star"), number(case.meta, "p_star"), marker="*", s=120, color="black", label="$(u_*,p_*)$")
         ax.legend(fontsize=9, ncol=2)
-        logarithmic = int(case.meta["test"]) >= 3
-    elif case.direct_exact:
-        image = ax.scatter(case.values["velocity"][-1], case.values["pressure"][-1],
-                           c=case.x, s=18, cmap="viridis")
-        fig.colorbar(image, ax=ax, label="x")
-        logarithmic = np.ptp(np.log10(case.values["pressure"][-1])) > 2
+        logarithmic = int(case.meta["test"]) >= 3 # Логарифмическая ось p по заданию.
     else:
+        # Обычный CSV даёт состояния профиля в p-u; полные кривые из них не восстановить.
         image = ax.scatter(case.values["velocity"][-1], case.values["pressure"][-1], c=case.x, s=18, cmap="viridis")
         fig.colorbar(image, ax=ax, label="x")
         logarithmic = np.ptp(np.log10(case.values["pressure"][-1])) > 2
@@ -258,6 +256,7 @@ def pu_diagram(case):
 
 
 def report_section(case):
+    # Числа и статусы берём из вывода теста; здесь только оформление отчёта.
     lines = [f"## {case.title}", "", f"γ={number(case.meta, 'gamma'):g}; t={case.times[-1]:g}; точек профиля: {len(case.x)}.", ""]
     if case.exact:
         lines += ["| Величина | Расчёт | Торо | Абс. отклонение | Отн. отклонение | Допуск |", "|---|---:|---:|---:|---:|---:|"]
@@ -343,6 +342,7 @@ def render(cases, output):
                 drawings.append(("pu", pu_diagram))
             report += report_section(case)
             if case.exact:
+                # На тест: страница таблиц и три рисунка, всего 20 страниц для пяти задач.
                 fig = results_page(case)
                 pdf.savefig(fig)
                 plt.close(fig)
@@ -377,6 +377,7 @@ def main():
     plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 10, "axes.grid": True,
                          "grid.color": "#e5eaf0", "axes.spines.top": False, "axes.spines.right": False})
     try:
+        # Сначала читаем и проверяем все случаи, затем создаём файлы рисунков.
         cases = [read_case(p) for p in discover_cases(args.results)]
         render(cases, args.output_dir or args.results/"plots")
     except (OSError, ValueError, KeyError, FloatingPointError) as error:
