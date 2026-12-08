@@ -38,5 +38,8 @@ results/
 cli-test-results/
 config-test-results/
 
+# Локальные материалы к заданию 15а.
+/hw15-materials/
+
 # Заготовки модулей в include/numerics НЕ игнорируем.
 # Исходники, CMakeLists.txt, тесты, входные конфиги и лицензии также остаются.

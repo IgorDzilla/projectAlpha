@@ -25,7 +25,7 @@ GUESS = {"linearized": "акустическая", "two-rarefactions": "две �
 ERROR_COLUMNS = ["quantity", "actual", "reference", "absolute_error", "relative_error", "tolerance", "passed"]
 
 
-
+@dataclass
 class Case:
     directory: Path
     meta: dict
@@ -36,6 +36,23 @@ class Case:
     xt_rho: np.ndarray = None
     curves: np.ndarray = None
     errors: list = None
+
+    @property
+    def name(self):
+        return self.directory.name
+
+    @property
+    def title(self):
+        test = self.meta.get("test")
+        return f"Торо {test}. {TITLES[int(test)]}" if test and int(test) in TITLES else self.name
+
+    @property
+    def exact(self):
+        return self.curves is not None
+
+    @property
+    def direct_exact(self):
+        return self.meta.get("method") == "exact_riemann"
 
 
 def number(meta, key):

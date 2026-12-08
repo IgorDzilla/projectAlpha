@@ -78,10 +78,14 @@ EulerPrimitiveState primitive(const toml::table& t, const std::string& path, con
 }
 
 EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::path& baseDirectory) {
-  keys(root,"root",{"config_version","problem","parameters","domain","grid","initials","solver","output"});
   const auto version = required(root,"config_version","root").value_exact<std::int64_t>();
-  if (!version || *version != 3)
-    fail("config_version", "this CLI requires exact Euler Riemann TOML v3");
+  if (!version || (*version != 3 && *version != 4))
+    fail("config_version", "expected 3 (exact) or 4 (finite volume)");
+  const bool gridRun = *version == 4;
+  if (gridRun)
+    keys(root,"root",{"config_version","problem","parameters","domain","grid","initials","solver","output","boundaries"});
+  else
+    keys(root,"root",{"config_version","problem","parameters","domain","grid","initials","solver","output"});
   const auto& problem = table(root,"problem","root");
   keys(problem,"problem",{"type"}); choice(problem,"type","problem","euler_1d");
   EulerConfig c;
@@ -95,11 +99,13 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
   const auto x = interval(domain,"x",false), t = interval(domain,"t",true);
   c.xMin=x.first; c.xMax=x.second; c.tStart=t.first; c.tEnd=t.second;
   const auto& grid = table(root,"grid","root");
-  keys(grid,"grid",{"points"});
-  c.points = positiveInteger(required(grid,"points","grid"),"grid.points");
-  const double dx = (c.xMax-c.xMin)/static_cast<double>(c.points);
+  const std::string countName = gridRun ? "cells" : "points";
+  keys(grid,"grid",{countName});
+  const auto count = positiveInteger(required(grid,countName,"grid"),"grid."+countName);
+  if (!gridRun) c.points = count;
+  const double dx = (c.xMax-c.xMin)/static_cast<double>(count);
   if (!(dx > 0.0) || c.xMin + dx == c.xMin || c.xMax - dx == c.xMax)
-    fail("grid.points","sampling spacing cannot be represented on this domain");
+    fail("grid."+countName,"grid spacing cannot be represented on this domain");
   const auto& initials = table(root,"initials","root");
   keys(initials,"initials",{"type","discontinuity","left","right"});
   choice(initials,"type","initials","riemann");
@@ -109,8 +115,31 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
   c.left=primitive(table(initials,"left","initials"),"initials.left",gas);
   c.right=primitive(table(initials,"right","initials"),"initials.right",gas);
   const auto& solver=table(root,"solver","root");
-  keys(solver,"solver",{"method","exact"});
-  choice(solver,"method","solver","exact_riemann");
+  if (gridRun) {
+    keys(solver,"solver",{"method","scheme","cfl","exact"});
+    choice(solver,"method","solver","finite_volume");
+    const auto scheme = string(required(solver,"scheme","solver"),"solver.scheme");
+    if (scheme != "godunov" && scheme != "godunov_kolgan" && scheme != "godunov_kolgan_rodionov")
+      fail("solver.scheme","expected godunov, godunov_kolgan or godunov_kolgan_rodionov");
+    const auto cfl = number(solver,"cfl","solver");
+    if (cfl <= 0) fail("solver.cfl","must be positive");
+    const auto& boundaries = table(root,"boundaries","root");
+    keys(boundaries,"boundaries",{"left","right"});
+    const auto boundaryType = [&](const std::string& side) {
+      const auto path = "boundaries." + side;
+      const auto& settings = table(boundaries,side,"boundaries");
+      keys(settings,path,{"type"});
+      auto type = string(required(settings,"type",path),path+".type");
+      if (type != "transmissive" && type != "periodic") fail(path+".type","expected transmissive or periodic");
+      return type;
+    };
+    const auto left = boundaryType("left"), right = boundaryType("right");
+    if (left != right) fail("boundaries","periodic boundaries must be paired");
+    c.grid = EulerGridConfig{count,cfl,scheme,left};
+  } else {
+    keys(solver,"solver",{"method","exact"});
+    choice(solver,"method","solver","exact_riemann");
+  }
   if (solver.contains("exact")) {
     const auto& exact=table(solver,"exact","solver");
     keys(exact,"solver.exact",{"pressure_rtol","max_iterations"});

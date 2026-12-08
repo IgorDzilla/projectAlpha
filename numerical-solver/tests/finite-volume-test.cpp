@@ -4,6 +4,10 @@
 #include "numerics/integrators/ExplicitEuler.hpp"
 #include "numerics/solvers/ExplicitSolver.hpp"
 
+#include "numerics/methods/reconstruction/PrimitiveMinmod.hpp"
+
+#include "numerics/diagnostics/DensityMetrics.hpp"
+
 #include <array>
 #include <iostream>
 
@@ -73,13 +77,10 @@ void balanceAndCache(const EulerConfig& config) {
   const EulerEquations gas(config.gamma);
   FiniteVolume op(mesh,config.gamma,0.4,config.exact);
   const double limit=op.maxExplicitEulerStep(state);
-  // Ограничение включает скорость на каждой грани, включая обе внешние.
   double maximum=0;
-  GodunovFlux flux(config.gamma,config.exact);
-  for (std::size_t f=0;f<=40;++f) {
-    auto l=gas.toPrimitive(eulerCell(state,f==0?0:f-1));
-    auto r=gas.toPrimitive(eulerCell(state,f==40?39:f));
-    maximum=std::max(maximum,flux(l,r).signalSpeed);
+  for (std::size_t i=0;i<40;++i) {
+    auto w=gas.toPrimitive(eulerCell(state,i));
+    maximum=std::max(maximum,std::abs(w.velocity)+gas.soundSpeed(w));
   }
   near(limit,0.4*dx/maximum,"CFL bound");
   const auto before=integral(state);
@@ -106,31 +107,31 @@ void balanceAndCache(const EulerConfig& config) {
   fails([&]{euler.advance(state,op,2*op.maxExplicitEulerStep(state));});
   state.component(2)[3]=-1;
   fails([&]{op.maxExplicitEulerStep(state);});
-  fails([&]{FiniteVolume bad(mesh,1.4,0.51);});
+  fails([&]{FiniteVolume bad(mesh,1.4,0.0);});
   CartesianMesh<1> other({config.xMin},{dx},{40});
   fails([&]{op.validate(RiemannProblem1D(config.left,config.right,config.discontinuity,config.gamma).initialState(other));});
   State<1> nodes(mesh,{"density","momentum","energy"},0,FieldLocation::Node);
   fails([&]{op.validate(nodes);});
 }
-// Точный профиль усредняем отдельно в каждой ячейке, разбив интеграл по волнам.
-// Четырёхточечная квадратура Гаусса не интегрирует скачок целиком одним отрезком.
-double exactAverageDensity(const ExactEulerRiemannSolver& exact, const RiemannSolution& r,
-                           double a,double b,double time,double x0) {
-  std::vector<double> points{a,b};
-  for (double speed : {r.leftWave.headSpeed,r.leftWave.tailSpeed,r.contactSpeed,
-                       r.rightWave.headSpeed,r.rightWave.tailSpeed}) {
-    const double x=x0+time*speed;
-    if (x>a && x<b) points.push_back(x);
-  }
-  std::sort(points.begin(),points.end());
-  constexpr double nodes[]{-0.8611363115940526,-0.3399810435848563,0.3399810435848563,0.8611363115940526};
-  constexpr double weights[]{0.3478548451374538,0.6521451548625461,0.6521451548625461,0.3478548451374538};
-  double sum=0;
-  for (std::size_t k=1;k<points.size();++k) {
-    const double mid=(points[k-1]+points[k])/2, half=(points[k]-points[k-1])/2;
-    for (int j=0;j<4;++j) sum+=half*weights[j]*exact.sample(r,(mid+half*nodes[j]-x0)/time).density;
-  }
-  return sum/(b-a);
+void densityMetricsTest() {
+  // Движущийся контакт на области длиной 2. После смещения x=0.8
+  // точное среднее второй ячейки равно 2.2, а значение в центре равно 3.
+  CartesianMesh<1> mesh({0},{0.5},{4});
+  const EulerPrimitiveState left{3,1,1}, right{1,1,1};
+  const ExactEulerRiemannSolver exact;
+  const auto initial=riemannDensityAverages(mesh,exact,left,right,0.6,0);
+  near(initial[1],1.4,"initial mixed cell");
+  const auto reference=riemannDensityAverages(mesh,exact,left,right,0.6,0.2);
+  near(reference[1],2.2,"moving contact cell average");
+  Field<double,1> density(mesh);
+  density[0]=2.8; density[1]=2.1; density[2]=1.2; density[3]=1.2;
+  const auto m=compareDensity(density,reference);
+  near(m.epsilonN,0.175,"mean absolute density error");
+  near(m.tvNumerical,1.6,"numerical variation");
+  near(m.tvExact,2,"reference variation");
+  near(m.tvPlus(),-0.4,"signed excess variation");
+  density[2]=0.1;
+  check(compareDensity(density,reference).tvPlus()>0,"extra extremum increases TV");
 }
 double sodError(const EulerConfig& config, std::size_t n) {
   CartesianMesh<1> mesh({config.xMin},{(config.xMax-config.xMin)/n},{n});
@@ -141,16 +142,68 @@ double sodError(const EulerConfig& config, std::size_t n) {
   solver.run(config.tEnd);
   check(solver.state().time()==config.tEnd,"final time not exact");
   const ExactEulerRiemannSolver exact(config.gamma,config.exact);
-  const auto solution=exact.solve(config.left,config.right);
-  const EulerEquations gas(config.gamma);
-  double error=0;
-  for (std::size_t i=0;i<n;++i) {
-    gas.toPrimitive(eulerCell(solver.state(),i));
-    const double reference=exactAverageDensity(exact,solution,mesh.faceCoordinate(0,i),mesh.faceCoordinate(0,i+1),config.tEnd-config.tStart,config.discontinuity);
-    error+=std::abs(solver.state().component(0)[i]-reference)*mesh.step()[0];
-  }
+  const auto reference=riemannDensityAverages(mesh,exact,config.left,config.right,
+      config.discontinuity,config.tEnd-config.tStart);
+  const double error=compareDensity(solver.state().component(0),reference).epsilonN;
   std::cout << "Sod cells=" << n << " density L1=" << error << '\n';
   return error;
+}
+void checkSchemes() {
+  const EulerEquations gas;
+  const EulerPrimitiveState a{1.5,0.5,1}, b{2,1,2}, c{2.5,1.5,3};
+  const std::vector<EulerPrimitiveState> padded{a,a,a,b,c,c,c};
+  const GodunovScheme first;
+  const GodunovKolganScheme kolgan;
+  const GodunovKolganRodionovScheme rodionov;
+  auto checkRight = [&](const EulerFaceScheme& scheme, double dt, EulerPrimitiveState expected) {
+    const auto result = scheme.prepare(padded, EulerBoundary::Transmissive, gas, 1, dt);
+    const auto right = result.faces.at(2).left;
+    near(right.density, expected.density, "right edge density");
+    near(right.velocity, expected.velocity, "right edge velocity");
+    near(right.pressure, expected.pressure, "right edge pressure");
+    check(result.replacements == 0, "unexpected fallback");
+  };
+  checkRight(first, 0.125, b);
+  checkRight(kolgan, 0.125, {2.25,1.25,2.5});
+  // (15а.15–17) для среднего (2,1,2) и приращения (1/2,1/2,1).
+  checkRight(rodionov, 0.125, {69./32,1095./928,2785807./1187840});
+  checkRight(rodionov, 0.0625, {141./64,2375./1952,12110863./4997120});
+  // На разрыве ограничитель обнуляет наклоны по обеим сторонам.
+  const std::vector<EulerPrimitiveState> jump{a,a,a,c,c,c};
+  for (const EulerFaceScheme* scheme : std::array<const EulerFaceScheme*,3>{&first,&kolgan,&rodionov}) {
+    const auto faces = scheme->prepare(jump, EulerBoundary::Transmissive, gas, 1, 0.1);
+    for (const auto& item : {std::make_pair(faces.faces[1].left, a),
+                             std::make_pair(faces.faces[1].right, c)}) {
+      near(item.first.density,item.second.density,"zero slope density");
+      near(item.first.velocity,item.second.velocity,"zero slope velocity");
+      near(item.first.pressure,item.second.pressure,"zero slope pressure");
+    }
+  }
+  std::size_t replacements = 0;
+  const auto fallback = reconstruction::edge(b,{6,1,0},-0.5,replacements);
+  check(replacements == 1 && fallback.density == b.density && fallback.velocity == b.velocity,
+        "nonpositive reconstructed density must replace the whole edge");
+  for (auto boundary : {EulerBoundary::Transmissive, EulerBoundary::Periodic}) {
+    CartesianMesh<1> mesh({0},{1},{4});
+    State<1> initial(mesh, {"density","momentum","energy"}, 0, FieldLocation::CellAverage);
+    for (std::size_t i=0; i<4; ++i) {
+      const auto u=gas.toConservative({1.0+i,1,1});
+      initial.component(0)[i]=u.density;
+      initial.component(1)[i]=u.momentum;
+      initial.component(2)[i]=u.energy;
+    }
+    auto op=std::make_unique<FiniteVolume>(mesh,1.4,0.45,ExactRiemannOptions{},
+                                          std::make_unique<GodunovKolganRodionovScheme>(),boundary);
+    ExplicitSolver<1> solver(initial,std::move(op),std::make_unique<ExplicitEuler<1>>(),1);
+    check(solver.maxTimeStep()>0.1,"test needs a shortened step");
+    solver.run(0.1);
+    near(solver.state().component(0)[1],1.855,"predictor ignored shortened dt");
+    near(solver.state().component(0)[0],boundary == EulerBoundary::Periodic ? 1.3 : 1.0,
+         "incorrect boundary flux");
+    if (boundary == EulerBoundary::Periodic)
+      for (std::size_t k=0;k<3;++k)
+        near(integral(solver.state())[k],integral(initial)[k],"periodic conservation");
+  }
 }
 void failureIsAtomic(const EulerConfig& config) {
   CartesianMesh<1> mesh({config.xMin},{(config.xMax-config.xMin)/config.points},{config.points});
@@ -171,7 +224,7 @@ int main(int argc, char** argv) {
     check(argc==2,"expected Sod TOML path");
     const auto config=readEulerConfig(argv[1]);
     check(config.tEnd>config.tStart && config.points>=2,"refinement requires positive duration and at least two cells");
-    projection(); constantAndContact(); balanceAndCache(config); failureIsAtomic(config);
+    projection(); densityMetricsTest(); checkSchemes(); constantAndContact(); balanceAndCache(config); failureIsAtomic(config);
     const double coarse=sodError(config,config.points/2), fine=sodError(config,config.points);
     check(fine<0.85*coarse && fine<0.02,"Sod refinement failed");
     std::cout << "Finite volume checks passed\n";

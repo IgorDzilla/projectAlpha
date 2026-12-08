@@ -1,4 +1,5 @@
 #include "EulerRun.hpp"
+#include "FiniteVolumeRun.hpp"
 
 #include <iomanip>
 #include <iostream>
@@ -6,7 +7,7 @@
 namespace {
 void help() {
   std::cout << "Usage: solver-cli CONFIG.toml [--output-dir DIRECTORY]\n"
-            << "Solves one Euler 1D Riemann problem exactly and samples its profile.\n"
+            << "Euler 1D: exact Riemann profile (TOML v3) or finite volume (v4).\n"
             << "Config paths are relative to the TOML file; --output-dir is relative to the current directory.\n"
             << "The output directory must be empty or new. Without [output], no files are written.\n";
 }
@@ -26,10 +27,22 @@ int main(int argc, char** argv) {
       if (!config.output) config.output=EulerOutputConfig{};
       config.output->directory=std::filesystem::absolute(argv[3]).lexically_normal();
     }
-    const auto result=runEuler(config);
-    std::cout << std::setprecision(17) << "Completed: t=" << result.finalTime
-              << ", p*=" << result.pStar << ", u*=" << result.uStar
-              << ", points=" << config.points << '\n';
+    if (config.grid) {
+      const auto result = runFiniteVolume(config);
+      std::cout << std::setprecision(17) << "Completed: t=" << result.finalTime
+                << ", scheme=" << config.grid->scheme << ", cells=" << config.grid->cells
+                << ", replacements=" << result.replacements << '\n';
+      if (result.densityMetrics) {
+        const auto& m = *result.densityMetrics;
+        std::cout << "epsilon_n=" << m.epsilonN << ", tv_numerical=" << m.tvNumerical
+                  << ", tv_exact=" << m.tvExact << ", tv_plus=" << m.tvPlus() << '\n';
+      }
+    } else {
+      const auto result=runEuler(config);
+      std::cout << std::setprecision(17) << "Completed: t=" << result.finalTime
+                << ", p*=" << result.pStar << ", u*=" << result.uStar
+                << ", points=" << config.points << '\n';
+    }
     if (config.output) std::cout << "Results: " << config.output->directory.string() << '\n';
     return 0;
   } catch (const std::exception& e) {

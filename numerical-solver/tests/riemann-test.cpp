@@ -44,6 +44,10 @@ std::ofstream csv(const fs::path& path) {
   return file;
 }
 
+void check(bool passed, const char* message) {
+  if (!passed) throw std::runtime_error(message);
+}
+
 void near(double actual, double expected, const char* message) {
   // Допуск для физических тождеств; округление таблицы Торо учитывается в compare().
   check(std::isfinite(actual) && std::isfinite(expected) &&

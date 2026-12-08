@@ -28,7 +28,7 @@ public:
     auto rates = state.makeFields();
     for (auto &field : rates)
       field.fill(std::numeric_limits<double>::quiet_NaN());
-    spatial.evaluate(state, rates);
+    spatial.evaluateForStep(state, dt, rates);
     state.validateFields(rates);
 
     auto result = state.fields();

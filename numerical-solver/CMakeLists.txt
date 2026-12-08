@@ -2,7 +2,9 @@ cmake_minimum_required(VERSION 3.16)
 project(numerical_solver LANGUAGES CXX)
 
 add_library(numerics STATIC
+  src/diagnostics/DensityMetrics.cpp
   src/problems/RiemannProblem1D.cpp
+  src/methods/EulerFaceScheme.cpp
   src/methods/FiniteVolume.cpp
   src/io/CsvResultWriter.cpp
   src/io/WaveCsvResultWriter.cpp
@@ -25,6 +27,7 @@ target_compile_features(config-reader PUBLIC cxx_std_17)
 
 add_library(euler-app STATIC
   apps/solver-cli/config/EulerConfig.cpp
+  apps/solver-cli/FiniteVolumeRun.cpp
   apps/solver-cli/EulerRun.cpp
 )
 target_include_directories(euler-app PUBLIC apps/solver-cli "${TOML_INCLUDE_DIR}")
@@ -76,6 +79,9 @@ if(BUILD_TESTING)
 
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME cli-grid-schemes COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/grid-cli-test.py" $<TARGET_FILE:solver-cli>
+      "${CMAKE_CURRENT_SOURCE_DIR}/../configs/sod_fv.toml")
     add_custom_target(toro-plots
       COMMAND $<TARGET_FILE:riemann-test>
       COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../plot_toro.py"

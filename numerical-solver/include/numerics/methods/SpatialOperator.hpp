@@ -12,6 +12,12 @@ public:
   virtual void evaluate(const State<Dim> &state,
                         typename State<Dim>::Fields &rates) const = 0;
 
+  // Поток многостадийной схемы может зависеть от фактического шага.
+  virtual void evaluateForStep(const State<Dim>& state, double,
+                               typename State<Dim>::Fields& rates) const {
+    evaluate(state, rates);
+  }
+
   // Ограничение именно для явного Эйлера. +infinity означает отсутствие ограничения.
   virtual double maxExplicitEulerStep(const State<Dim> &state) const = 0;
 

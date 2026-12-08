@@ -2,7 +2,7 @@
 
 [Главная](../../README.md) · [Запуск](running.md) · [Тесты](../tests/README.md)
 
-В проекте есть два способа получить решение. Для точного профиля `solver-cli` один раз находит распад разрыва и затем запрашивает значения на нужных лучах. Для сеточного расчёта `ExplicitSolver` обновляет средние по ячейкам шаг за шагом. Оба пути используют модель Эйлера и точный локальный решатель.
+В проекте есть два способа получить решение. Для точного профиля `solver-cli` один раз находит распад разрыва и затем запрашивает значения на нужных лучах. В сеточном режиме CLI (TOML v4) `ExplicitSolver` обновляет средние по ячейкам шаг за шагом. Оба пути используют модель Эйлера и точный локальный решатель.
 
 ```mermaid
 flowchart LR
@@ -11,10 +11,12 @@ flowchart LR
     Exact --> Gas["EulerEquations"]
     CLI --> CSV["solution.csv, run.txt"]
 
-    Init["RiemannProblem1D"] --> State["Mesh, Field, State"]
+    V4["Газовый TOML v4"] --> GridRun["solver-cli / FiniteVolumeRun"]
+    GridRun --> Init["RiemannProblem1D"] --> State["Mesh, Field, State"]
     State --> Solver["ExplicitSolver"]
     Solver --> Euler["ExplicitEuler"]
     Euler --> FV["FiniteVolume"]
+    FV --> Scheme["Годунов / ГК / ГКР"]
     FV --> Flux["GodunovFlux"]
     Flux --> Exact
     Solver --> Writer["CsvResultWriter"]
@@ -22,7 +24,7 @@ flowchart LR
 
 | Модуль | За что отвечает | Где читать |
 | --- | --- | --- |
-| `apps/solver-cli/` | Аргументы, газовый TOML v3, отбор профилей и запись результатов | [Запуск](running.md) |
+| `apps/solver-cli/` | Аргументы, газовый TOML v3/v4, точный профиль или сеточный расчёт, запись результатов | [Запуск](running.md) |
 | `configs/` | Пять входных постановок Торо для CLI и тестов | [Входные параметры](running.md#параметры-toml) |
 | `core/` | Геометрия сетки, место хранения величин, поля и время | [Сетка и состояние](grid.md#сетка-и-состояние) |
 | `models/` | Примитивные и консервативные величины, уравнение состояния, физический поток и раскладка полей Эйлера | [Газовая модель](riemann.md#состояние-газа) |
