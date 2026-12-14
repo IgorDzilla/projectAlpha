@@ -23,6 +23,7 @@ struct EulerConfig {
   double gamma = 1.4;
   double xMin = 0.0, xMax = 1.0, tStart = 0.0, tEnd = 0.0;
   std::size_t points = 0; // Число точек отбора профиля.
+  bool entropyWave = false;
   double discontinuity = 0.5;
   EulerPrimitiveState left, right;
   ExactRiemannOptions exact;

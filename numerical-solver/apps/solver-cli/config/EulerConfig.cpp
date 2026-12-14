@@ -107,13 +107,19 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
   if (!(dx > 0.0) || c.xMin + dx == c.xMin || c.xMax - dx == c.xMax)
     fail("grid."+countName,"grid spacing cannot be represented on this domain");
   const auto& initials = table(root,"initials","root");
-  keys(initials,"initials",{"type","discontinuity","left","right"});
-  choice(initials,"type","initials","riemann");
-  c.discontinuity = number(initials,"discontinuity","initials");
-  if (!(c.discontinuity > c.xMin && c.discontinuity < c.xMax))
-    fail("initials.discontinuity","must lie strictly inside domain.x");
-  c.left=primitive(table(initials,"left","initials"),"initials.left",gas);
-  c.right=primitive(table(initials,"right","initials"),"initials.right",gas);
+  c.entropyWave = gridRun &&
+      string(required(initials,"type","initials"),"initials.type") == "entropy_wave";
+  if (c.entropyWave) {
+    keys(initials,"initials",{"type"});
+  } else {
+    keys(initials,"initials",{"type","discontinuity","left","right"});
+    choice(initials,"type","initials","riemann");
+    c.discontinuity = number(initials,"discontinuity","initials");
+    if (!(c.discontinuity > c.xMin && c.discontinuity < c.xMax))
+      fail("initials.discontinuity","must lie strictly inside domain.x");
+    c.left=primitive(table(initials,"left","initials"),"initials.left",gas);
+    c.right=primitive(table(initials,"right","initials"),"initials.right",gas);
+  }
   const auto& solver=table(root,"solver","root");
   if (gridRun) {
     keys(solver,"solver",{"method","scheme","cfl","exact"});
@@ -135,6 +141,8 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
     };
     const auto left = boundaryType("left"), right = boundaryType("right");
     if (left != right) fail("boundaries","periodic boundaries must be paired");
+    if (c.entropyWave && left != "periodic")
+      fail("boundaries", "entropy_wave requires periodic boundaries");
     c.grid = EulerGridConfig{count,cfl,scheme,left};
   } else {
     keys(solver,"solver",{"method","exact"});

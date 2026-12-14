@@ -47,8 +47,6 @@ cmake --build build --target solver-cli
 
 ## Графики
 
-Для текущих локальных правок см. [состояние постобработки](../tests/README.md#состояние-локальных-правок).
-
 Нужны Python, NumPy и Matplotlib:
 
 ```sh

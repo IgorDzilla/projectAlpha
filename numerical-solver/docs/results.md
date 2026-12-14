@@ -39,4 +39,4 @@
 - При входе из `riemann-test` страницы результатов включают таблицы, профили, x–t с веерами и настоящие волновые кривые p–u. На диаграмме p–u пробное давление и обе скорости берутся из `wave_curves.csv`.
 - `read_case()` разбирает один результат, `profiles()`, `xt_diagram()` и `pu_diagram()` строят рисунки, `render()` сохраняет PNG, PDF, `REPORT.md` и `toro_summary.csv`. Общий PDF тестов называется `toro_report.pdf`, общий PDF других запусков — `toro_figures.pdf`.
 
-Скрипту нужны NumPy и Matplotlib. Для локальной копии с правками см. [состояние сборки](../tests/README.md#состояние-локальных-правок).
+Скрипту нужны NumPy и Matplotlib. [Проверки постобработки](../tests/README.md)

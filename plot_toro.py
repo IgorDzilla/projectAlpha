@@ -16,6 +16,8 @@ import numpy as np
 BLUE, RED, GRAY = "#2563a6", "#b44b3e", "#8593a3"
 TITLES = {1: "Задача Сода", 2: "Две волны разрежения", 3: "Сильный разрыв давления слева",
           4: "Сильный разрыв давления справа", 5: "Столкновение ударных волн"}
+SCHEME_NAMES = {"godunov": "Годунов", "godunov_kolgan": "Годунов — Колган",
+                "godunov_kolgan_rodionov": "Годунов — Колган — Родионов"}
 LABELS = {"density": "Плотность ρ", "velocity": "Скорость u", "pressure": "Давление p",
           "momentum": "Плотность импульса ρu", "energy": "Плотность полной энергии ρE",
           "internal_energy": "Удельная внутренняя энергия e", "sound_speed": "Скорость звука a",
@@ -171,7 +173,8 @@ def profiles(case):
     fields = fields or list(case.values)
     rows = (len(fields)+1)//2
     fig, axes = plt.subplots(rows, 2, figsize=(12, 3*rows+1.2), squeeze=False)
-    heading(fig, case, "Точное решение" if case.exact or case.direct_exact else "Годунов первого порядка")
+    heading(fig, case, "Точное решение" if case.exact or case.direct_exact else
+            SCHEME_NAMES.get(case.meta.get("scheme"), "Сеточное решение"))
     for ax, key in zip(axes.flat, fields):
         if not case.exact and len(case.times) > 1:
             ax.plot(case.x, case.values[key][0], color=GRAY, ls="--", label="Начальное")

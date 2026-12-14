@@ -1,0 +1,28 @@
+config_version = 4
+
+[problem]
+type = "euler_1d"
+
+[parameters]
+gamma = 1.4
+
+[domain]
+x = [0.0, 1.0]
+t = [0.0, 1.0]
+
+[grid]
+cells = 200
+
+[initials]
+type = "entropy_wave"
+
+[boundaries.left]
+type = "periodic"
+
+[boundaries.right]
+type = "periodic"
+
+[solver]
+method = "finite_volume"
+scheme = "godunov_kolgan_rodionov"
+cfl = 0.5

@@ -52,3 +52,26 @@ with tempfile.TemporaryDirectory() as temp:
     assert failed.returncode != 0
     meta = (root/"failed"/"run.txt").read_text()
     assert "status=failed" in meta and "final_time=0\n" in meta and "face " in meta
+
+    # На четверти периода эталон смещён. Интеграл синуса проверяет средние в ячейках.
+    wave = (fixture.parent / "entropy_wave.toml").read_text()
+    wave = wave.replace("cells = 200", "cells = 25").replace("t = [0.0, 1.0]", "t = [0.0, 0.25]")
+    result = run(wave, "entropy")
+    assert result.returncode == 0, result.stderr
+    with (root / "entropy" / "solution.csv").open() as stream:
+        initial, final = {}, {}
+        for row in csv.DictReader(stream):
+            assert abs(float(row["velocity"]) - 1) < 1e-12
+            assert abs(float(row["pressure"]) - 1) < 1e-12
+            layer = initial if float(row["time"]) == 0 else final
+            layer[int(row["cell"])] = float(row["density"])
+
+    def mean_density(i, time):
+        a, b = 2 * math.pi * (i / 25 - time), 2 * math.pi * ((i + 1) / 25 - time)
+        return 1 + 0.2 * (math.cos(a) - math.cos(b)) / (b - a)
+
+    assert max(abs(initial[i] - mean_density(i, 0)) for i in range(25)) < 1e-12
+    assert abs(sum(final.values()) - sum(initial.values())) / 25 < 1e-12
+    error = sum(abs(final[i] - mean_density(i, .25)) for i in range(25)) / 25
+    meta = dict(line.split("=", 1) for line in (root / "entropy" / "run.txt").read_text().splitlines())
+    assert math.isclose(float(meta["epsilon_n"]), error, abs_tol=1e-12)

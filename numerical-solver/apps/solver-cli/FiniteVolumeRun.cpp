@@ -5,6 +5,7 @@
 #include "numerics/problems/RiemannProblem1D.hpp"
 #include "numerics/solvers/ExplicitSolver.hpp"
 
+#include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -17,6 +18,29 @@ std::unique_ptr<EulerFaceScheme> makeScheme(const std::string& name) {
   if (name == "godunov_kolgan_rodionov") return std::make_unique<GodunovKolganRodionovScheme>();
   throw std::invalid_argument("Unknown solver.scheme: " + name);
 }
+
+Field<double,1> entropyDensity(const CartesianMesh<1>& mesh, double elapsed) {
+  const auto cells = mesh.cellCount();
+  const double length = mesh.step()[0] * cells;
+  const double pi = std::acos(-1.0);
+  const double halfWidth = pi / cells;
+  // Точное среднее синуса в ячейке, записанное через её центр.
+  const double amplitude = 0.2 * std::sin(halfWidth) / halfWidth;
+  const double shift = std::fmod(elapsed, length) / length;
+  Field<double,1> density(mesh);
+  for (std::size_t i = 0; i < cells; ++i)
+    density[i] = 1 + amplitude * std::sin(2 * pi * ((i + 0.5) / cells - shift));
+  return density;
+}
+
+State<1> entropyState(const CartesianMesh<1>& mesh, double time, double gamma) {
+  State<1> state(mesh, {"density", "momentum", "energy"}, time);
+  state.component(0) = entropyDensity(mesh, 0);
+  state.component(1) = state.component(0); // u = 1
+  for (std::size_t i = 0; i < mesh.cellCount(); ++i)
+    state.component(2)[i] = 1 / (gamma - 1) + 0.5 * state.component(0)[i]; // p = 1
+  return state;
+}
 }
 
 FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c) {
@@ -26,7 +50,8 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c) {
   auto spatial = std::make_unique<FiniteVolume>(mesh, c.gamma, grid.cfl, c.exact,
                                                makeScheme(grid.scheme), boundary);
   const auto& diagnostics = *spatial;
-  auto initial = RiemannProblem1D(c.left, c.right, c.discontinuity, c.gamma).initialState(mesh, c.tStart);
+  auto initial = c.entropyWave ? entropyState(mesh, c.tStart, c.gamma)
+      : RiemannProblem1D(c.left, c.right, c.discontinuity, c.gamma).initialState(mesh, c.tStart);
   ExplicitSolver<1> solver(std::move(initial), std::move(spatial),
                            std::make_unique<ExplicitEuler<1>>(), std::numeric_limits<double>::max());
 
@@ -70,15 +95,20 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c) {
   try {
     // При периодических границах на стыке возникает ещё один разрыв.
     // Эталон одного распада применим к тестам Торо со свободным выходом.
-    if (boundary == EulerBoundary::Transmissive || c.tEnd == c.tStart) {
+    const double elapsed = solver.state().time() - c.tStart;
+    if (c.entropyWave) {
+      metrics = compareDensity(solver.state().component(0), entropyDensity(mesh, elapsed));
+    } else if (boundary == EulerBoundary::Transmissive || c.tEnd == c.tStart) {
       const auto reference = riemannDensityAverages(mesh, ExactEulerRiemannSolver(c.gamma,c.exact),
-          c.left, c.right, c.discontinuity, solver.state().time()-c.tStart);
+          c.left, c.right, c.discontinuity, elapsed);
       metrics = compareDensity(solver.state().component(0), reference);
-      if (writer)
+    }
+    if (writer) {
+      if (metrics)
         meta << "epsilon_n=" << metrics->epsilonN << "\ntv_numerical=" << metrics->tvNumerical
              << "\ntv_exact=" << metrics->tvExact << "\ntv_plus=" << metrics->tvPlus() << '\n';
-    } else if (writer) {
-      meta << "density_metrics=unavailable_periodic_riemann_reference\n";
+      else
+        meta << "density_metrics=unavailable_periodic_riemann_reference\n";
     }
   } catch (const std::exception& e) {
     if (writer) meta << "error=density reference: " << e.what() << '\n';
