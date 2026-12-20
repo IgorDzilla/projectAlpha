@@ -2,11 +2,26 @@
 
 #include "config/EulerConfig.hpp"
 #include "numerics/diagnostics/DensityMetrics.hpp"
+#include "numerics/methods/reconstruction/EulerReconstruction.hpp"
+#include <cstdint>
 
 struct FiniteVolumeRunResult {
   double finalTime;
   std::size_t replacements;
   std::optional<DensityMetrics> densityMetrics;
+  double integrationSeconds = 0.0;
+  std::size_t acceptedSteps = 0;
+  std::uint64_t riemannSolves = 0;
+  std::uint64_t physicalFluxEvaluations = 0;
+  std::uint64_t expectedRiemannSolves = 0;
+  std::uint64_t expectedPhysicalFluxEvaluations = 0;
 };
 
-FiniteVolumeRunResult runFiniteVolume(const EulerConfig& config);
+struct FiniteVolumeRunOptions {
+  bool history = false;
+  double slopeScale = 1.0;
+  EulerReconstruction reconstruction = EulerReconstruction::Primitive;
+};
+
+FiniteVolumeRunResult runFiniteVolume(const EulerConfig& config,
+                                    FiniteVolumeRunOptions options = {});

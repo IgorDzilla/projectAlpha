@@ -98,7 +98,7 @@ int main() {
   check(std::abs(ConfigProcessor::parse(toml::parse(constants))
                      .boundaries.right.evaluate(0, 0) - 1.0) < 1e-12,
         "allowed functions and constants");
-  check(config.initials.velocity.path == (base / "data/velocity.csv").string(), "CSV path");
+  check(std::filesystem::path(config.initials.velocity.path) == base / "data/velocity.csv", "CSV path");
   check(config.initials.velocity.interpolation == "linear" &&
         config.initials.velocity.delimiter == "," &&
         config.initials.velocity.extrapolation == "error", "table defaults");
@@ -190,7 +190,7 @@ int main() {
   }
   const auto from_file = ConfigProcessor::parse_file(file);
   std::filesystem::remove(file);
-  check(from_file.initials.velocity.path == (file.parent_path() / "data/velocity.csv").string(),
+  check(std::filesystem::path(from_file.initials.velocity.path) == file.parent_path() / "data/velocity.csv",
         "parse_file relative path");
   const auto sample = ConfigProcessor::parse_file("test.toml");
   check(std::abs(sample.initials.position.evaluate(10, 0) - 1.0) < 1e-12,

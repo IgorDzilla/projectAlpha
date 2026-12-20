@@ -66,6 +66,59 @@ cmake --build build --target solver-cli
 
 Для задачи Сода программа выведет `p* ≈ 0.30313` и `u* ≈ 0.92745`. В `results/sod-1` появятся `solution.csv` с профилями и `run.txt` с параметрами запуска. Для повтора укажи новый или пустой каталог. Достаточно CMake 3.16+ и компилятора C++17. NumPy и Matplotlib нужны только для графиков.
 
+Для MinGW/GCC CMake включает большие объектные файлы при сборке ExprTk.
+В 32-битной сборке газового решателя также включаются вычисления через SSE2,
+чтобы повторные проверки шага использовали одинаковую точность `double`.
+
+## Пункт 5: замеры стоимости расчёта
+
+Сборка Release, запуск тестов и замеров из корня проекта:
+
+```sh
+cmake -S numerical-solver -B build-benchmark -DCMAKE_BUILD_TYPE=Release
+cmake --build build-benchmark --parallel 2
+ctest --test-dir build-benchmark --output-on-failure
+python benchmark_part5.py --build build-benchmark --output results/part5
+```
+
+Скрипт измеряет время интегрирования на тесте Сода и гладкой энтропийной волне.
+Перед повторными замерами выполняется один прогревочный расчёт. Число повторов
+задаётся `--repeats`, размеры сеток — `--sizes 100 200 400 800`.
+CFL можно менять отдельно: `--cfl-godunov`, `--cfl-gk`, `--cfl-gkr`.
+Нужны Python 3.11+, NumPy и Matplotlib. Каталог результатов должен быть новым.
+
+CLI выводит `integration_seconds`, `accepted_steps`, `riemann_solves` и
+`physical_flux_evaluations`. Реальные счётчики вызовов сравниваются с ожидаемыми
+значениями. Начальная и конечная запись профилей и расчёт эталонной ошибки
+не входят в измеренное время интегрирования.
+
+## Пункт 6: контрольные расчёты и реконструкции
+
+```sh
+python study_part6.py --build build-benchmark --output results/part6
+python study_reconstruction.py --build build-benchmark --test 2 --output results/reconstruction-toro2
+python study_reconstruction.py --build build-benchmark --test 3 --output results/reconstruction-toro3
+python study_reconstruction.py --build build-benchmark --test 5 --output results/reconstruction-toro5
+```
+
+Параметр `--cfl 0.2` у `study_reconstruction.py` меняет CFL, а `--sizes 200 800`
+задаёт сетки. Повторная обработка сохранённых данных без запуска новых расчётов:
+`python study_reconstruction.py --stage analyze --output results/reconstruction-toro2`.
+Подробный список параметров каждого скрипта выводится с `--help`.
+
+Для ГК и ГКР параметр CLI `--reconstruction` выбирает `primitive` (по умолчанию),
+`conservative` или `characteristic`. Minmod применяется соответственно к
+примитивным переменным, консервативным переменным или локальным характеристическим
+амплитудам. Исходный временной предиктор ГКР сохраняется. Параметр
+`--slope-scale` задаёт множитель наклонов от 0 до 1; по умолчанию он равен 1.
+Проверка положительности граней не гарантирует положительности ячеек после шага.
+
+Флаг CLI `--history` требует каталога вывода и сохраняет диагностику каждого шага
+в `history.csv`, а также промежуточные профили. При включённой истории её вычисление
+и запись входят в `integration_seconds`; скрипты измеряют время отдельно без неё.
+Прерванные расчёты сохраняют последнее принятое состояние и статус `failed`.
+Все создаваемые результаты остаются в заданном каталоге `results/`.
+
 ## Где искать
 
 | Что нужно | Документ |

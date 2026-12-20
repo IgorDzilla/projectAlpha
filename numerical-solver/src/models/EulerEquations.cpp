@@ -54,6 +54,7 @@ double EulerEquations::soundSpeed(const EulerPrimitiveState& state) const {
 }
 
 EulerFlux EulerEquations::physicalFlux(const EulerPrimitiveState& state) const {
+  ++physicalFluxEvaluations_; // Считаем каждый вызов, включая завершившийся исключением.
   const auto conserved = toConservative(state);
   const EulerFlux flux{conserved.momentum,
                        conserved.momentum * state.velocity + state.pressure,

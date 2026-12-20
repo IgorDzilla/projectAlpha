@@ -19,6 +19,9 @@ class GodunovFlux {
     return {gas_.physicalFlux(riemann_.sample(solution, 0.0)), solution.signalSpeed};
   }
 
+  std::uint64_t riemannSolves() const noexcept { return riemann_.riemannSolves(); }
+  std::uint64_t physicalFluxEvaluations() const noexcept { return gas_.physicalFluxEvaluations(); }
+
  private:
   EulerEquations gas_;
   ExactEulerRiemannSolver riemann_;

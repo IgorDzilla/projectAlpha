@@ -15,10 +15,10 @@ inline double minmod(double prev, double cell, double next) {
 }
 
 inline EulerPrimitiveState slope(const EulerPrimitiveState& prev,
-    const EulerPrimitiveState& cell, const EulerPrimitiveState& next) {
-  return {minmod(prev.density, cell.density, next.density),
-          minmod(prev.velocity, cell.velocity, next.velocity),
-          minmod(prev.pressure, cell.pressure, next.pressure)};
+    const EulerPrimitiveState& cell, const EulerPrimitiveState& next, double scale = 1.0) {
+  return {scale * minmod(prev.density, cell.density, next.density),
+          scale * minmod(prev.velocity, cell.velocity, next.velocity),
+          scale * minmod(prev.pressure, cell.pressure, next.pressure)};
 }
 
 inline EulerPrimitiveState edge(const EulerPrimitiveState& center,
