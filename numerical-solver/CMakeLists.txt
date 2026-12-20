@@ -14,6 +14,10 @@ add_library(numerics STATIC
 target_include_directories(numerics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(numerics PUBLIC cxx_std_17)
 
+if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SIZEOF_VOID_P EQUAL 4)
+  target_compile_options(numerics PUBLIC -msse2 -mfpmath=sse)
+endif()
+
 # Заголовок toml.hpp и парсер волновой конфигурации лежат в utils.
 set(TOML_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../utils")
 
@@ -24,6 +28,10 @@ add_library(config-reader STATIC
 )
 target_include_directories(config-reader PUBLIC "${TOML_INCLUDE_DIR}")
 target_compile_features(config-reader PUBLIC cxx_std_17)
+
+if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(config-reader PRIVATE "-Wa,-mbig-obj")
+endif()
 
 add_library(euler-app STATIC
   apps/solver-cli/config/EulerConfig.cpp

@@ -5,9 +5,10 @@
 
 namespace {
 EulerFaceStates reconstruct(const EulerPrimitiveState& center,
-                           const EulerPrimitiveState& delta, std::size_t& replacements) {
-  return {reconstruction::edge(center, delta, -0.5, replacements),
-          reconstruction::edge(center, delta, 0.5, replacements)};
+    const reconstruction::Increment& delta, const EulerEquations& gas,
+    EulerReconstruction variables, std::size_t& replacements) {
+  return {reconstruction::reconstructedEdge(center, delta, -0.5, gas, variables, replacements),
+          reconstruction::reconstructedEdge(center, delta, 0.5, gas, variables, replacements)};
 }
 }
 
@@ -41,15 +42,16 @@ EulerFaces EulerFaceScheme::prepare(const std::vector<EulerPrimitiveState>& padd
 
 EulerFaceStates GodunovKolganScheme::edges(const EulerPrimitiveState& prev,
     const EulerPrimitiveState& cell, const EulerPrimitiveState& next,
-    const EulerEquations&, double, std::size_t& replacements) const {
-  return reconstruct(cell, reconstruction::slope(prev, cell, next), replacements);
+    const EulerEquations& gas, double, std::size_t& replacements) const {
+  const auto delta = reconstruction::limitedIncrement(prev, cell, next, gas, variables_, slopeScale_);
+  return reconstruct(cell, delta, gas, variables_, replacements);
 }
 
 EulerFaceStates GodunovKolganRodionovScheme::edges(const EulerPrimitiveState& prev,
     const EulerPrimitiveState& cell, const EulerPrimitiveState& next,
     const EulerEquations& gas, double dtOverDx, std::size_t& replacements) const {
-  const auto delta = reconstruction::slope(prev, cell, next);
-  const auto pair = reconstruct(cell, delta, replacements);
+  const auto delta = reconstruction::limitedIncrement(prev, cell, next, gas, variables_, slopeScale_);
+  const auto pair = reconstruct(cell, delta, gas, variables_, replacements);
   const auto left = gas.physicalFlux(pair.left), right = gas.physicalFlux(pair.right);
   auto predicted = gas.toConservative(cell);
   predicted.density -= dtOverDx * (right.mass - left.mass);
@@ -59,5 +61,5 @@ EulerFaceStates GodunovKolganRodionovScheme::edges(const EulerPrimitiveState& pr
   const EulerPrimitiveState half{0.5*cell.density + 0.5*w.density,
                                  0.5*cell.velocity + 0.5*w.velocity,
                                  0.5*cell.pressure + 0.5*w.pressure};
-  return reconstruct(half, delta, replacements);
+  return reconstruct(half, delta, gas, variables_, replacements);
 }

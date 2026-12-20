@@ -22,6 +22,11 @@ class FiniteVolume final : public SpatialOperator<1> {
 
   void evaluateForStep(const State<1>& state, double dt, State<1>::Fields& rates) const override;
   std::size_t replacements() const noexcept { return replacements_; }
+  std::uint64_t riemannSolves() const noexcept { return flux_.riemannSolves(); }
+  std::uint64_t physicalFluxEvaluations() const noexcept {
+    // Потоки корректора и потоки предиктора ГКР считаются в разных объектах.
+    return flux_.physicalFluxEvaluations() + gas_.physicalFluxEvaluations();
+  }
 
  private:
   const CartesianMesh<1>& mesh_;

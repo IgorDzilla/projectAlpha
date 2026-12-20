@@ -3,6 +3,7 @@
 #include "numerics/models/EulerEquations.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 enum class RiemannWaveType {
@@ -73,10 +74,12 @@ class ExactEulerRiemannSolver {
   EulerPrimitiveState sample(const RiemannSolution& solution, double xi) const;
 
   double gamma() const noexcept { return gas_.gamma(); }
+  std::uint64_t riemannSolves() const noexcept { return riemannSolves_; }
 
  private:
   EulerEquations gas_;
   ExactRiemannOptions options_;
+  mutable std::uint64_t riemannSolves_ = 0;
 };
 
 std::string_view toString(RiemannWaveType type);

@@ -229,6 +229,7 @@ ExactEulerRiemannSolver::ExactEulerRiemannSolver(double gamma,
 
 RiemannSolution ExactEulerRiemannSolver::solve(
     const EulerPrimitiveState& left, const EulerPrimitiveState& right) const {
+  ++riemannSolves_; // Один вызов solve(), независимо от числа итераций Ньютона.
   gas_.validate(left);
   gas_.validate(right);
   const double gamma = gas_.gamma();

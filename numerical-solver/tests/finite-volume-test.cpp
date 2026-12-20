@@ -205,6 +205,63 @@ void checkSchemes() {
         near(integral(solver.state())[k],integral(initial)[k],"periodic conservation");
   }
 }
+void checkReconstructionVariants() {
+  const EulerEquations gas;
+  const EulerPrimitiveState center{2, 0.3, 2/1.4};
+  const EulerPrimitiveState prev{1.91, 0.29, center.pressure-0.06};
+  const EulerPrimitiveState next{2.04, 0.285, center.pressure+0.05};
+  const auto delta = reconstruction::limitedIncrement(prev, center, next, gas,
+      EulerReconstruction::Characteristic, 1);
+  near(delta[0], 0.03, "characteristic density increment");
+  near(delta[1], -0.005, "characteristic velocity increment");
+  near(delta[2], 0.03, "characteristic pressure increment");
+
+  const auto q = gas.toConservative(center);
+  const reconstruction::Increment dq{0.1, 0.04, 0.2};
+  const auto p = gas.toPrimitive({q.density-dq[0],q.momentum-dq[1],q.energy-dq[2]});
+  const auto n = gas.toPrimitive({q.density+dq[0],q.momentum+dq[1],q.energy+dq[2]});
+  const auto limited = reconstruction::limitedIncrement(p,center,n,gas,
+      EulerReconstruction::Conservative,1);
+  std::size_t replacements=0;
+  const auto l = gas.toConservative(reconstruction::reconstructedEdge(center,limited,-0.5,
+      gas,EulerReconstruction::Conservative,replacements));
+  const auto r = gas.toConservative(reconstruction::reconstructedEdge(center,limited,0.5,
+      gas,EulerReconstruction::Conservative,replacements));
+  near((l.density+r.density)/2,q.density,"conservative reconstruction mean density");
+  near((l.momentum+r.momentum)/2,q.momentum,"conservative reconstruction mean momentum");
+  near((l.energy+r.energy)/2,q.energy,"conservative reconstruction mean energy");
+  near(r.energy-l.energy,0.2,"conservative reconstruction energy increment");
+  const auto fallback = reconstruction::reconstructedEdge(center,{0,20,0},0.5,gas,
+      EulerReconstruction::Conservative,replacements);
+  check(replacements==1,"conservative negative pressure fallback missing");
+  near(fallback.pressure,center.pressure,"conservative fallback changed pressure");
+
+  CartesianMesh<1> mesh({0},{1./40},{40});
+  State<1> initial(mesh,{"density","momentum","energy"},0,FieldLocation::CellAverage);
+  for (std::size_t i=0;i<40;++i) {
+    const double phase=2*std::acos(-1.)*(i+0.5)/40;
+    const auto u=gas.toConservative({1+0.1*std::sin(phase),0.3+0.1*std::cos(phase),
+                                    1+0.05*std::sin(2*phase)});
+    initial.component(0)[i]=u.density;
+    initial.component(1)[i]=u.momentum;
+    initial.component(2)[i]=u.energy;
+  }
+  for (auto variables : {EulerReconstruction::Primitive,EulerReconstruction::Conservative,
+                         EulerReconstruction::Characteristic}) {
+    for (bool predictor : {false,true}) {
+      std::unique_ptr<EulerFaceScheme> scheme;
+      if (predictor) scheme=std::make_unique<GodunovKolganRodionovScheme>(1,variables);
+      else scheme=std::make_unique<GodunovKolganScheme>(1,variables);
+      ExplicitSolver<1> solver(initial,std::make_unique<FiniteVolume>(mesh,1.4,0.4,
+          ExactRiemannOptions{},std::move(scheme),EulerBoundary::Periodic),
+          std::make_unique<ExplicitEuler<1>>(),1);
+      solver.run(0.1);
+      for (std::size_t k=0;k<3;++k)
+        near(integral(solver.state())[k],integral(initial)[k],"reconstruction periodic conservation");
+      for (std::size_t i=0;i<40;++i) gas.toPrimitive(eulerCell(solver.state(),i));
+    }
+  }
+}
 void failureIsAtomic(const EulerConfig& config) {
   CartesianMesh<1> mesh({config.xMin},{(config.xMax-config.xMin)/config.points},{config.points});
   auto opts=config.exact; opts.maxIterations=1;
@@ -224,7 +281,8 @@ int main(int argc, char** argv) {
     check(argc==2,"expected Sod TOML path");
     const auto config=readEulerConfig(argv[1]);
     check(config.tEnd>config.tStart && config.points>=2,"refinement requires positive duration and at least two cells");
-    projection(); densityMetricsTest(); checkSchemes(); constantAndContact(); balanceAndCache(config); failureIsAtomic(config);
+    projection(); densityMetricsTest(); checkSchemes(); checkReconstructionVariants();
+    constantAndContact(); balanceAndCache(config); failureIsAtomic(config);
     const double coarse=sodError(config,config.points/2), fine=sodError(config,config.points);
     check(fine<0.85*coarse && fine<0.02,"Sod refinement failed");
     std::cout << "Finite volume checks passed\n";

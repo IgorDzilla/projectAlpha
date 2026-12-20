@@ -14,9 +14,9 @@ with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
     config = root / "input.toml"
 
-    def run(text, name):
+    def run(text, name, *options):
         config.write_text(text)
-        return subprocess.run([cli, config, "--output-dir", root / name],
+        return subprocess.run([cli, config, "--output-dir", root / name, *options],
                               text=True, capture_output=True)
 
     profiles = set()
@@ -42,6 +42,18 @@ with tempfile.TemporaryDirectory() as temp:
         assert 0 < float(meta["epsilon_n"]) < 0.02 and "epsilon_n=" in result.stdout
         profiles.add(tuple(row["density"] for row in rows[200:]))
     assert len(profiles) == 3, "scheme selection produced identical Sod profiles"
+
+    for scheme in schemes[1:]:
+        text = source.replace('scheme = "godunov"', f'scheme = "{scheme}"')
+        for mode in ("conservative", "characteristic"):
+            name = scheme + "-" + mode
+            result = run(text, name, "--reconstruction", mode)
+            assert result.returncode == 0, result.stderr
+            meta = dict(line.split("=", 1) for line in (root/name/"run.txt").read_text().splitlines())
+            assert meta["reconstruction_variables"] == mode
+            assert meta["reconstruction"] == mode + "_linear"
+    invalid_mode = run(source, "invalid-reconstruction", "--reconstruction", "unknown")
+    assert invalid_mode.returncode != 0 and "Reconstruction must be" in invalid_mode.stderr
 
     invalid = run(source.replace('scheme = "godunov"', 'scheme = "unknown"'), "unknown")
     assert invalid.returncode != 0 and all(s in invalid.stderr for s in schemes)

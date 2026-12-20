@@ -15,6 +15,7 @@ template <std::size_t Dim> class ExplicitSolver final : public Solver<Dim> {
   std::unique_ptr<SpatialOperator<Dim>> spatial_;
   std::unique_ptr<TimeIntegrator<Dim>> integrator_;
   double stepLimit_;
+  std::size_t acceptedSteps_ = 0;
 
   void validate(const State<Dim> &state) const {
     state.validate();
@@ -30,6 +31,8 @@ template <std::size_t Dim> class ExplicitSolver final : public Solver<Dim> {
     validate(candidate);
     // До этой строки исходные поля и время остаются неизменными.
     state_ = std::move(candidate);
+    // Учитываем шаг после принятия нового состояния. Неудачный шаг сюда не попадёт.
+    ++acceptedSteps_;
   }
 
 public:
@@ -49,6 +52,7 @@ public:
   }
 
   const State<Dim> &state() const noexcept override { return state_; }
+  std::size_t acceptedSteps() const noexcept { return acceptedSteps_; }
 
   double maxTimeStep() const override {
     validate(state_);

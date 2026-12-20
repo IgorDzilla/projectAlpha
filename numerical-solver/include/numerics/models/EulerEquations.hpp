@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 
 // Одномерный идеальный газ. Эти типы общие для модели и локального решателя.
 struct EulerPrimitiveState {
@@ -30,7 +31,10 @@ class EulerEquations {
   EulerPrimitiveState toPrimitive(const EulerConservativeState& state) const;
   double soundSpeed(const EulerPrimitiveState& state) const;
   EulerFlux physicalFlux(const EulerPrimitiveState& state) const;
+  std::uint64_t physicalFluxEvaluations() const noexcept { return physicalFluxEvaluations_; }
 
  private:
   double gamma_;
+  // mutable позволяет вести диагностику внутри const-функции.
+  mutable std::uint64_t physicalFluxEvaluations_ = 0;
 };
