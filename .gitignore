@@ -45,6 +45,7 @@ compile_commands.json
 !/results/linear/*.png
 !/results/linear/*.csv
 !/results/compare/machine.txt
+!/results/compare/conclusions.md
 !/results/cross/
 /results/cross/*
 !/results/cross/*.png
