@@ -32,6 +32,8 @@ add_library(numerics STATIC
   src/models/EulerEquations.cpp
   src/methods/riemann/ExactEulerRiemannSolver.cpp
   src/methods/riemann/RoeRiemannSolver.cpp
+  src/methods/riemann/OsherRiemannSolver.cpp
+  src/methods/riemann/HllRiemannSolver.cpp
   src/methods/riemann/HllcRiemannSolver.cpp
 )
 target_include_directories(numerics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -162,6 +164,18 @@ if(BUILD_TESTING)
   add_executable(roe-test tests/roe-test.cpp)
   target_link_libraries(roe-test PRIVATE numerics)
   add_test(NAME roe COMMAND roe-test)
+
+  add_executable(osher-test tests/osher-test.cpp)
+  target_link_libraries(osher-test PRIVATE numerics)
+  add_test(NAME osher COMMAND osher-test)
+
+  add_executable(hll-test tests/hll-test.cpp)
+  target_link_libraries(hll-test PRIVATE numerics)
+  add_test(NAME hll COMMAND hll-test)
+
+  add_executable(hllc-test tests/hllc-test.cpp)
+  target_link_libraries(hllc-test PRIVATE numerics)
+  add_test(NAME hllc COMMAND hllc-test)
 
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
