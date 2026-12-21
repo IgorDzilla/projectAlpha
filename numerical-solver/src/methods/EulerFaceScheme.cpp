@@ -59,6 +59,7 @@ EulerFaces EulerFaceScheme::prepare(const std::vector<EulerPrimitiveState>& padd
 /*
  * Восстанавливает примитивные значения у граней с ограничителем minmod.
  */
+// CHECK: KOLGAN_RECON
 EulerFaceStates GodunovKolganScheme::edges(const EulerPrimitiveState& prev,
     const EulerPrimitiveState& cell, const EulerPrimitiveState& next,
     const EulerEquations& gas, double, std::size_t& replacements) const {
@@ -70,6 +71,7 @@ EulerFaceStates GodunovKolganScheme::edges(const EulerPrimitiveState& prev,
 /*
  * Прогнозирует состояние на половине шага и восстанавливает его у граней.
  */
+// CHECK: GKR_PREDICTOR
 EulerFaceStates GodunovKolganRodionovScheme::edges(const EulerPrimitiveState& prev,
     const EulerPrimitiveState& cell, const EulerPrimitiveState& next,
     const EulerEquations& gas, double dtOverDx, std::size_t& replacements) const {

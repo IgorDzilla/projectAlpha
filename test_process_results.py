@@ -10,6 +10,52 @@ import zachet_table as z
 
 
 class ProcessingTests(unittest.TestCase):
+    def test_failed_rerun_removes_stale_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            table = Path(tmp) / "table.csv"
+            case = dict(scheme="godunov", flux="roe", test="toro2", N=100, CFL=.9,
+                        t_end=.15, L1=.01, Linf=.1, cpu_s=.01, steps=10, TV_growth="")
+            other = dict(case, flux="exact")
+            z.update(table, [case, other])
+            z.update(table, [other], [case])
+            self.assertEqual([k[1] for k in z.read_table(table)], ["exact"])
+
+    def test_seven_scheme_plan(self):
+        cases = list(z.comparison_series(z.CATALOG))
+        self.assertEqual(len(cases), 7 * 19)
+        rows = {(s, t, n): (c, f) for s, _, t, n, c, f in cases}
+        self.assertEqual(len(rows), len(cases))
+        for n in z.SIZES["smooth"]:
+            cfl, flux = rows["weno5", "smooth", n]
+            self.assertAlmostEqual(cfl / n, .4 * (1/n)**(5/3))
+            self.assertEqual(flux, "exact")
+        self.assertEqual(rows["weno5", "toro2", 100], (.4, "exact"))
+        self.assertEqual(rows["maccormack", "toro2", 100], (.2, "none"))
+        self.assertEqual(rows["maccormack", "toro3", 200], (.4, "none"))
+        self.assertEqual(rows["maccormack", "sod", 800], (.8, "none"))
+        self.assertEqual(z.gas_folder("maccormack", "sod", 200, "none"), z.RAW / "maccormack/sod/200")
+        for r in z.coverage(rows):
+            self.assertEqual((r["smooth"], r["sod_200"], r["toro_100_200"],
+                              r["sod_grids"], r["work_precision_curves"]), (4, 1, 10, 5, 2))
+        del rows["eno3", "sod", 200]
+        eno = next(r for r in z.coverage(rows) if r["scheme"] == "eno3")
+        self.assertEqual((eno["sod_200"], eno["sod_grids"], eno["work_precision_curves"]), (0, 4, 1))
+
+    def test_plot_seven_curves(self):
+        # Условные значения проверяют только построение графика в памяти.
+        rows = {(s, t, n): dict(N=n, cpu_s=n/1000, L1=1/n)
+                for s, _, t, n, _, _ in z.comparison_series(z.CATALOG)}
+        with patch.object(z, "METHODS", tuple(z.CATALOG)), patch.object(post, "save") as save:
+            for test in ("smooth", "sod"):
+                for time_axis in (False, True):
+                    orders = post.comparison(Path("."), rows, test, time_axis)
+                    fig = save.call_args.args[0]
+                    try:
+                        self.assertEqual(len(fig.axes[0].lines), 7)
+                        self.assertTrue(all(abs(o["mean_order"] - 1) < 1e-12 for o in orders))
+                    finally:
+                        post.plt.close(fig)
+
     def test_interrupted_run(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(z, "RAW", Path(tmp)):
             (z.RAW / ".incomplete").touch()
@@ -28,15 +74,25 @@ class ProcessingTests(unittest.TestCase):
                   patch.object(z, "run", side_effect=AssertionError("повторный запуск CLI"))):
                 shutil.copytree(Path(__file__).parent / "configs", Path(tmp) / "configs")
                 post.main()
-                self.assertEqual(len(z.read_table(z.TABLE)), len(list(z.series())) + 72 + 8)
+                self.assertEqual(len(z.read_table(z.TABLE)), len(list(z.series())) - 1 + 72 + 8)
                 linear = results / "linear"
                 self.assertEqual(len(list(linear.glob("*.png"))), 4)
                 self.assertEqual(len((linear / "orders.csv").read_text().splitlines()), 41)
                 out = results / "compare"
-                self.assertEqual(len(list(out.glob("*.png"))), 15)
+                self.assertEqual(len(list(out.glob("*.png"))), 16)
+                comparison = z.read_table(out / "riemann.csv")
+                self.assertEqual(len(comparison), 11)
+                self.assertEqual({k[2] for k in comparison if k[1] == "roe"}, set(z.RIEMANN) - {"toro2"})
+                self.assertIn("godunov,roe,toro2,100", (out / "riemann_failures.csv").read_text())
+                failure = raw / "godunov/roe/toro2/100/run.txt"
+                original = failure.read_text()
+                failure.write_text(original.replace("cell 49", "cell 48"))
+                with self.assertRaises(ValueError):
+                    post.main()
+                failure.write_text(original)
                 self.assertEqual((out / "machine.txt").read_bytes(), (raw / "machine.txt").read_bytes())
                 for name in ("orders.csv", "sod_widths.csv"):
-                    self.assertEqual(len((out / name).read_text().splitlines()), 7)
+                    self.assertEqual(len((out / name).read_text().splitlines()), 1 + 2 * len(z.METHODS))
                 cross = results / "cross"
                 self.assertEqual(len(z.read_table(cross / "table.csv")), 8)
                 self.assertEqual(len((cross / "energy_balance.csv").read_text().splitlines()), 25)

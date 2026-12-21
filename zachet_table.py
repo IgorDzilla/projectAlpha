@@ -1,5 +1,6 @@
 """Расчёт зачётных серий и проверка results/table.csv."""
 import argparse
+from dataclasses import dataclass
 import csv
 import math
 import os
@@ -25,12 +26,32 @@ RIEMANN = {
     "toro4": (.4, .035, (5.99924, 19.5975, 460.894), (5.99242, -6.19633, 46.095)),
     "toro5": (.8, .012, (1., -19.59745, 1000.), (1., -19.59745, .01)),
 }
-METHODS = {"godunov": ("godunov", .9), "gk": ("godunov_kolgan", .4),
-           "gkr": ("godunov_kolgan_rodionov", .8)}
+
+
+@dataclass(frozen=True)
+class Method:
+    internal: str
+    label: str
+    cfl: float
+    minimum_order: float | None = None
+    flux: str = "exact"
+
+
+# Активируем схему после подключения в solver-cli.
+CATALOG = {
+    "godunov": Method("godunov", "Годунов", .9, .85),
+    "gk": Method("godunov_kolgan", "ГК", .4),
+    "gkr": Method("godunov_kolgan_rodionov", "ГКР", .8, 1.8),
+    "semenov": Method("semenov", "Семёнов", .4),
+    "eno3": Method("eno3", "ENO-3", .4, 2.7),
+    "weno5": Method("weno5", "WENO-5", .4, 4.5),
+    "maccormack": Method("maccormack", "Мак-Кормак", .8, 1.8, "none"),
+}
+METHODS = ("godunov", "gk", "gkr")
 SIZES = {"smooth": (20, 40, 80, 160), "sod": (50, 100, 200, 400, 800),
          **{t: (100, 200) for t in RIEMANN if t != "sod"}}
 TRANSPORT = {"lin_sine", "adv_step", "adv_sin2"}
-EULER = set(METHODS) | {"semenov", "eno3", "weno5", "maccormack"}
+EULER = set(CATALOG)
 NAMES = {
     "scheme": EULER | set(linear.SCHEMES) | set("""cross_q0 cross_q1 cross_q2 cross_q12 maccormack_k0
         lin_godunov lin_minmod lin_vanleer semenov_s0 semenov_mm semenov_vl semenov_sim""".split()),
@@ -39,10 +60,13 @@ NAMES = {
 }
 
 
-def problem(test):
+FLUXES = ("exact", "roe")
+
+
+def problem(test, flux="exact"):
     template = "entropy_wave" if test == "smooth" else "sod_fv"
     data = tomllib.loads((ROOT / f"configs/{template}.toml").read_text())
-    data["solver"]["flux"] = "exact"
+    data["solver"]["flux"] = flux
     if test in RIEMANN:
         x0, end, left, right = RIEMANN[test]
         data["domain"]["t"] = [0., end]
@@ -52,23 +76,57 @@ def problem(test):
     return data
 
 
-def series():
-    for scheme, (internal, cfl) in METHODS.items():
+def case_cfl(scheme, test, n):
+    if test == "smooth":
+        # CLI умножает CFL на dx. Для WENO-5 нужен шаг порядка dx^(5/3).
+        return .4 * (1 / n)**(2/3) if scheme == "weno5" else .4
+    if scheme == "maccormack":
+        return {"toro2": .2, "toro3": .4}.get(test, CATALOG[scheme].cfl)
+    return CATALOG[scheme].cfl
+
+
+def comparison_series(schemes):
+    for scheme in schemes:
+        method = CATALOG[scheme]
         for test, sizes in SIZES.items():
             for n in sizes:
-                yield scheme, internal, test, n, .4 if test == "smooth" else cfl
+                yield scheme, method.internal, test, n, case_cfl(scheme, test, n), method.flux
+
+
+def series():
+    yield from comparison_series(METHODS)
+    for flux in FLUXES[1:]:
+        for test in RIEMANN:
+            yield "godunov", CATALOG["godunov"].internal, test, 100, CATALOG["godunov"].cfl, flux
+
+
+def gas_folder(scheme, test, n, flux):
+    base = RAW / scheme if flux == CATALOG[scheme].flux else RAW / scheme / flux
+    return base / test / str(n)
+
+
+def known_failure(meta, flux, test):
+    return ((flux, test) == ("roe", "toro2") and meta.get("status") == "failed"
+            and meta.get("accepted_steps") == "0" and meta.get("final_time") == "0"
+            and meta.get("error", "").startswith("finite-volume run after t=0: cell 49 at t=")
+            and meta["error"].endswith("Euler state requires finite velocity and positive finite density/pressure"))
 
 
 RAW = ROOT / "results/zachet"
 REFERENCE_POINTS = 4000
 
 
-def calculate_case(folder, config, cli="solver-cli"):
+def calculate_case(folder, config, cli="solver-cli", *, flux=None, test=None):
     folder.mkdir(parents=True, exist_ok=True)
-    # CLI требует пустой каталог. Заменяем только выходные файлы успешного запуска.
+    # CLI требует пустой каталог. Для известного отказа сохраняем только метаданные.
     with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
         output = Path(tmp) / folder.name
         meta = run(ROOT / "build" / cli, config, output, env={**os.environ, **timing.LIMITS})
+        if known_failure(meta, flux, test):
+            (folder / "solution.csv").unlink(missing_ok=True)
+            (output / "run.txt").replace(folder / "run.txt")
+            output.with_suffix(".toml").replace(folder.with_suffix(".toml"))
+            return meta
         if meta.get("status") != "complete" or meta.get("error"):
             raise ValueError(f"{folder}: {meta.get('error', meta.get('status'))}")
         if cli == "transport-cli" or meta.get("method") == "finite_volume":
@@ -100,11 +158,18 @@ def calculate():
     marker = RAW / ".incomplete"
     marker.touch()
     count = 0
-    for scheme, internal, test, n, cfl in series():
-        meta = calculate_case(RAW / scheme / test / str(n), config_text(problem(test), n, internal, cfl))
+    for scheme, internal, test, n, cfl, flux in series():
+        result = calculate_case(gas_folder(scheme, test, n, flux),
+                                config_text(problem(test, flux), n, internal, cfl),
+                                flux=flux, test=test)
+        if result["status"] == "failed":
+            print(f"{flux} {test}: {result['error']}")
+            continue
+        meta = result
         count += 1
     machine = timing.describe(ROOT / "build", meta, count, len(list(linear.series())),
                               len(cross.CASES)*len(cross.VISCOSITY)*len(cross.FORMS))
+    machine += f"gas_failures={len(list(series())) - count}\n"
     for test in RIEMANN:
         calculate_case(RAW / "exact" / test, config_text(problem(test), REFERENCE_POINTS))
     calculate_transport()
@@ -112,12 +177,15 @@ def calculate():
     print("Крест: 24 расчёта, 8 основных строк")
     (RAW / "machine.txt").write_text(machine)
     marker.unlink()
-    print(f"Расчётов газа: {sum(1 for _ in series())}, точных профилей: {len(RIEMANN)}")
+    print(f"Успешных расчётов газа: {count} из {len(list(series()))}, точных профилей: {len(RIEMANN)}")
 
 
 def check_machine(path):
     machine = timing.read_machine(path)
-    counts = {"gas_runs": len(list(series())), "transport_runs": len(list(linear.series())),
+    failed = int(machine["gas_failures"])
+    if failed not in (0, 1):
+        raise ValueError("Неверное число отказов газа")
+    counts = {"gas_runs": len(list(series())) - failed, "transport_runs": len(list(linear.series())),
               "cross_runs": len(cross.CASES)*len(cross.VISCOSITY)*len(cross.FORMS)}
     counts["runs"] = sum(counts.values())
     if any(int(machine.get(key, 0)) != count for key, count in counts.items()):
@@ -125,31 +193,45 @@ def check_machine(path):
     return machine
 
 
-def collect(cross_output=None):
+def collect(cross_output=None, failures=None):
     if (RAW / ".incomplete").exists():
         raise ValueError("Серия прервана. Повторите make run")
     machine = check_machine(RAW / "machine.txt")
-    for scheme, internal, test, n, cfl in series():
-        folder = RAW / scheme / test / str(n)
-        expected = config_text(problem(test), n, internal, cfl)
+    rejected = []
+    for scheme, internal, test, n, cfl, flux in series():
+        folder = gas_folder(scheme, test, n, flux)
+        expected = config_text(problem(test, flux), n, internal, cfl)
         actual = tomllib.loads(folder.with_suffix(".toml").read_text())
         # Старые конфигурации v4 всегда использовали точный поток.
         actual["solver"].setdefault("flux", "exact")
         if actual != tomllib.loads(expected):
             raise ValueError(f"Изменились параметры {folder}, повторите расчёт")
         meta = dict(line.split("=", 1) for line in (folder / "run.txt").read_text().splitlines())
+        end = problem(test)["domain"]["t"][1]
+        if (meta["scheme"] != internal or meta.get("flux", "exact") != flux
+                or int(meta["cells"]) != n or float(meta["cfl"]) != cfl
+                or float(meta["t_end"]) != end):
+            raise ValueError(f"Несоответствие параметров {folder}")
+        if known_failure(meta, flux, test):
+            rejected.append(dict(scheme=scheme, flux=flux, test=test, N=n, CFL=cfl,
+                                 t_end=end, final_time=meta["final_time"], error=meta["error"]))
+            continue
+        if meta["status"] != "complete" or meta.get("error"):
+            raise ValueError(f"Незавершённый расчёт {folder}")
+        if not (folder / "solution.csv").is_file():
+            raise FileNotFoundError(folder / "solution.csv")
         if timing.validate_run(meta, folder) != machine["thread_check"]:
             raise ValueError(f"{folder}: условия замера отличаются от machine.txt")
-        end = problem(test)["domain"]["t"][1]
-        if (meta["status"] != "complete" or meta["scheme"] != internal
-                or meta.get("flux", "exact") != "exact"
-                or int(meta["cells"]) != n or float(meta["cfl"]) != cfl
-                or float(meta["final_time"]) != end or meta["compiler"] != machine["compiler"]):
+        if float(meta["final_time"]) != end or meta["compiler"] != machine["compiler"]:
             raise ValueError(f"Несоответствие параметров или незавершённый расчёт {folder}")
         length = float(meta["x_max"]) - float(meta["x_min"])
-        yield dict(zip(FIELDS, (scheme, "exact", test, n, cfl, end,
+        yield dict(zip(FIELDS, (scheme, flux, test, n, cfl, end,
                                length * float(meta["epsilon_n"]), meta["linf"],
                                meta["integration_seconds"], meta["accepted_steps"], "")))
+    if len(rejected) != int(machine["gas_failures"]):
+        raise ValueError("Число отказов не совпадает с machine.txt")
+    if failures is not None:
+        failures.extend(rejected)
     yield from linear.collect(RAW / "linear", machine)
     yield from cross.series(RAW / "cross", machine=machine, out=cross_output)
 
@@ -188,12 +270,23 @@ def read_table(path):
     return rows
 
 
-def update(path, fresh=None):
+FAILURE_FIELDS = "scheme flux test N CFL t_end final_time error".split()
+
+
+def write_failures(directory, failures):
+    with (directory / "riemann_failures.csv").open("w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=FAILURE_FIELDS, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(failures)
+
+
+def update(path, fresh=None, failures=()):
+    if fresh is None:
+        failures = []
+        fresh = list(collect(failures=failures))
     # При пересчёте сохраняем строки других методов и дополнительные столбцы.
     existing = read_table(path) if path.exists() else {}
-    if fresh is None:
-        fresh = list(collect())
-    keys = {(r["scheme"], r["flux"], r["test"], r["N"], r["CFL"], r["t_end"]) for r in fresh}
+    keys = {(r["scheme"], r["flux"], r["test"], r["N"], r["CFL"], r["t_end"]) for r in [*fresh, *failures]}
     retained = [r for k, r in existing.items() if k not in keys]
     fields = list(next(iter(existing.values()))) if existing else FIELDS
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
@@ -210,14 +303,28 @@ def update(path, fresh=None):
         temp.unlink(missing_ok=True)
 
 
-def check_current(rows):
-    for scheme, _, test, n, cfl in series():
+def check_current(rows, failures=()):
+    rejected = set()
+    for r in failures:
+        if (r["scheme"], r["flux"], r["test"], int(r["N"])) != ("godunov", "roe", "toro2", 100) or not r["error"]:
+            raise ValueError("Неожиданный отказ решателя")
+        rejected.add((r["scheme"], r["flux"], r["test"], int(r["N"]), float(r["CFL"]), float(r["t_end"])))
+    if rejected.intersection(rows):
+        raise ValueError("Отказ отмечен как успешный расчёт")
+    for scheme, _, test, n, cfl, flux in series():
         end = problem(test)["domain"]["t"][1]
-        if (scheme, "exact", test, n, cfl, end) not in rows:
-            raise ValueError(f"Пропущен расчёт {scheme} {test} N={n}, CFL={cfl}")
-    for scheme, minimum in (("godunov", .85), ("gkr", 1.8)):
-        errors = sorted((n, float(r["L1"])) for (s, f, t, n, c, end), r in rows.items()
-                        if (s, f, t, c, end) == (scheme, "exact", "smooth", .4, 1.))
+        key = (scheme, flux, test, n, cfl, end)
+        if key not in rows and key not in rejected:
+            raise ValueError(f"Пропущен расчёт {scheme} {flux} {test} N={n}, CFL={cfl}")
+    print(f"4.7: {len(FLUXES)*len(RIEMANN)-len(rejected)}/30 успешных сочетаний, отказов: {len(rejected)}")
+    for scheme in METHODS:
+        method = CATALOG[scheme]
+        minimum = method.minimum_order
+        if minimum is None:
+            continue
+        errors = [(n, float(rows[scheme, method.flux, "smooth", n,
+                                 case_cfl(scheme, "smooth", n), 1.]["L1"]))
+                  for n in SIZES["smooth"]]
         (n1, e1), (n2, e2) = errors[-2:]
         if min(e1, e2) <= 0:
             raise ValueError(f"{scheme}: нулевая ошибка, порядок не определён")
@@ -231,9 +338,23 @@ def check_current(rows):
             if not any((s, f, t, n, time) == ("cross_"+mode, "none", case, 200, end)
                        for s, f, t, n, _, time in rows):
                 raise ValueError(f"Нет расчёта креста {case} {mode}")
-    missing = EULER - {r["scheme"] for r in rows.values() if r["test"] == "smooth" and r["N"] == "160"}
+    missing = EULER - set(METHODS)
     if missing:
-        print("Ещё нужны для 6.1 на N=160:", ", ".join(sorted(missing)))
+        print("Для раздела 6 осталось подключить:", ", ".join(sorted(missing)))
+
+
+def coverage(rows):
+    """Учитываем только строки текущего сравнения, без дополнительных потоков 4.7."""
+    for scheme in CATALOG:
+        present = {(test, n) for name, test, n in rows if name == scheme}
+        curves = sum(all((test, n) in present for n in SIZES[test])
+                     for test in ("smooth", "sod"))
+        yield dict(scheme=scheme, smooth=sum(("smooth", n) in present for n in SIZES["smooth"]),
+                   sod_200=int(("sod", 200) in present),
+                   toro_100_200=sum((t, n) in present for t in RIEMANN if t != "sod"
+                                    for n in SIZES[t]),
+                   sod_grids=sum(("sod", n) in present for n in SIZES["sod"]),
+                   work_precision_curves=curves)
 
 
 if __name__ == "__main__":
@@ -245,12 +366,18 @@ if __name__ == "__main__":
     if args.action in ("run", "all"):
         calculate()
     if args.action in ("collect", "all"):
-        update(TABLE)
+        failures = []
+        update(TABLE, list(collect(failures=failures)), failures)
         destination = TABLE.parent / "compare"
         destination.mkdir(exist_ok=True)
+        write_failures(destination, failures)
         shutil.copyfile(RAW / "machine.txt", destination / "machine.txt")
     if args.action not in ("run", "transport"):
-        check_machine(TABLE.parent / "compare/machine.txt")
+        machine = check_machine(TABLE.parent / "compare/machine.txt")
+        with (TABLE.parent / "compare/riemann_failures.csv").open() as f:
+            failures = list(csv.DictReader(f))
+        if len(failures) != int(machine["gas_failures"]):
+            raise ValueError("Неверное число отказов")
         rows = read_table(TABLE)
         print(f"Формат верен, расчётов: {len(rows)}")
-        check_current(rows)
+        check_current(rows, failures)

@@ -252,6 +252,7 @@ ExactEulerRiemannSolver::ExactEulerRiemannSolver(double gamma,
 /* Решает один разрыв между двумя постоянными состояниями газа.
  * Находит p*, u*, звёздные состояния, типы и скорости волн; сетка не нужна.
  */
+// CHECK: RIEMANN_EXACT
 RiemannSolution ExactEulerRiemannSolver::solve(
     const EulerPrimitiveState& left, const EulerPrimitiveState& right) const {
   ++riemannSolves_; // Один вызов solve(), независимо от числа итераций Ньютона.

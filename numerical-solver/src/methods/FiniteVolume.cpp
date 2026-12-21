@@ -54,6 +54,7 @@ void FiniteVolume::validate(const State<1>& state) const {
 /*
  * Возвращает допустимый шаг из заданного CFL и максимального |u|+a.
  */
+// CHECK: CFL_DT
 double FiniteVolume::maxExplicitEulerStep(const State<1>& state) const {
   validate(state);
   // Оценка для выбора dt: берём наибольшую по ячейкам скорость |u|+a
@@ -80,6 +81,7 @@ void FiniteVolume::evaluate(const State<1>& state, State<1>::Fields& rates) cons
 /* Заполняет dU/dt разностями потоков на гранях всех ячеек.
  * dt влияет на предиктор схемы Колгана–Родионова; входной State не меняется.
  */
+// CHECK: GODUNOV_STEP
 void FiniteVolume::evaluateForStep(const State<1>& state, double dt, State<1>::Fields& rates) const {
   validate(state);
   if (rates.size() != 3)

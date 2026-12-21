@@ -1,0 +1,2 @@
+scheme,flux,test,N,CFL,t_end,final_time,error
+godunov,roe,toro2,100,0.9,0.15,0,finite-volume run after t=0: cell 49 at t=0.0032747141580834033: Euler state requires finite velocity and positive finite density/pressure
