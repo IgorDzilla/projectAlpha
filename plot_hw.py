@@ -5,6 +5,11 @@ import check_zachet as rules
 import zachet_table as z
 from hw_plan import COST, END, HW, TORO, case_folder, gas, hw_folder
 
+SEMENOV = {"lin_godunov": "Годунов, s = 0", "lin_minmod": "minmod", "semenov_s0": "Семёнов от нуля",
+           "semenov_mm": "Семёнов от minmod", "semenov_sim": "Семёнов, одновременный",
+           "lin_vanleer": "ван Лир", "semenov_vl": "Семёнов от ван Лира"}
+
+
 def series(rows, scheme, test):
     """Кривая основной серии: поток и CFL как в разделе 6, без вспомогательных вариантов."""
     flux = z.CATALOG[scheme].flux
@@ -67,11 +72,14 @@ def profiles(path, test, curves, title):
         weights = np.fromstring(case.meta["contact_weights"], sep=" ").reshape(-1, 3)
         if len(weights) != len(case.x)+1 or not np.allclose(weights.sum(axis=1), 1):
             raise ValueError(f"{path}: неверные веса на гранях")
-        prefix = "S" if case.meta["scheme"] == "eno3" else "ω"
-        axes[1].stackplot(np.linspace(0, 1, len(weights)), *weights.T, step="mid",
-                          labels=[prefix + str(i) for i in range(3)])
-        axes[1].legend(ncol=3, loc="upper right", fontsize=7)
-        axes[1].set(ylim=(0, 1), ylabel=prefix)
+        eno = case.meta["scheme"] == "eno3"
+        names = ("S₀", "S₁", "S₂") if eno else ("ω₀", "ω₁", "ω₂")
+        axes[1].stackplot(np.linspace(0, 1, len(weights)), *weights.T, step="mid", labels=names,
+                          colors=("#4C72B0", "#DD8452", "#55A868"))
+        axes[1].legend(ncol=1, loc="center left", bbox_to_anchor=(1.01, .5), fontsize=8, frameon=False)
+        axes[1].set(ylim=(0, 1), ylabel="Шаблон" if eno else "Веса")
+        if eno:
+            axes[1].set_yticks([])
         axes = [axes[0], axes[2], axes[3]]
     for ax, field in zip(axes, ("density", "velocity", "pressure")):
         ax.plot(reference.x, reference.values[field][-1], color="#202737", lw=2, label="Точное решение")
@@ -91,6 +99,7 @@ def transport_figure(path):
     variants = ("lin_godunov", "lin_minmod", "semenov_s0", "semenov_mm",
                 "semenov_sim", "lin_vanleer", "semenov_vl")
     fig, ax = plt.subplots(figsize=(9, 4.8), layout="constrained")
+    ax.set_prop_cycle(color=("#8C8C8C", "#4C72B0", "#DD8452", "#C44E52", "#55A868", "#8172B3", "#937860"))
     for i, name in enumerate(variants):
         folder = case_folder("semenov", name, "composite", 100, .5, ())
         with (folder / "solution.csv").open() as f:
@@ -98,10 +107,10 @@ def transport_figure(path):
         if i == 0:
             ax.plot([float(r["x"]) for r in rows], [float(r["u_exact"]) for r in rows],
                     color="#202737", lw=2, label="Точное решение")
-        ax.plot([float(r["x"]) for r in rows], [float(r["u"]) for r in rows], lw=1, label=name)
+        ax.plot([float(r["x"]) for r in rows], [float(r["u"]) for r in rows], lw=1, label=SEMENOV[name])
     ax.set(xlabel="Координата x", ylabel="u", title="Перенос, N = 100, C = 0,5, t = 5")
     ax.grid(alpha=.2)
-    ax.legend(frameon=False, fontsize=8, ncol=2)
+    ax.legend(frameon=False, fontsize=8, loc="center left", bbox_to_anchor=(1.01, .5))
     save(fig, path)
 
 
@@ -119,18 +128,21 @@ def passes_figure(path):
         passes.append(float(meta.get("limit_passes_mean", 0)))
         cost_ratio.append(step / base)
     fig, (a, b) = plt.subplots(1, 2, figsize=(10, 3.8), layout="constrained")
-    a.bar(variants, passes, color="#006DAC")
+    labels = [SEMENOV[v] for v in variants]
+    a.bar(labels, passes, color="#4C72B0")
     a.set(ylabel="Проходов за шаг (среднее)", title="Число проходов")
-    b.bar(variants, cost_ratio, color="#C45512")
+    b.bar(labels, cost_ratio, color="#DD8452")
     b.axhline(1, color="#202737", lw=.8)
     b.set(ylabel="Время шага / minmod", title="Стоимость шага, N = 400")
     for ax in (a, b):
-        ax.tick_params(axis="x", rotation=35, labelsize=8)
+        ax.tick_params(axis="x", rotation=30, labelsize=8)
+        plt.setp(ax.get_xticklabels(), ha="right")
         ax.grid(axis="y", alpha=.2)
     save(fig, path)
 
 
 def figures(names):
+    from process_results import TITLES
     """Рисунки results/hw/*/*.png, на которые ссылаются \\plot в hw/*.tex."""
     for hw, n in (("eno3", 100), ("weno5", 100), ("maccormack", 200)):
         if hw not in names:
@@ -138,7 +150,7 @@ def figures(names):
         label = z.CATALOG[hw].label
         for test in TORO:
             profiles(HW / hw / f"{test}.png", test, [(label, gas_case(hw, test, n))],
-                     f"{label}, {test}, N = {n}, CFL = {z.case_cfl(hw, test, n):g}")
+                     f"{label}, {TITLES[test]}, N = {n}, C = {z.case_cfl(hw, test, n):g}".replace(".", ","))
     if "eno3" in names:
         eno_comparison()
     if "maccormack" in names:
@@ -151,6 +163,7 @@ def figures(names):
 
 
 def eno_comparison():
+    from process_results import TITLES
     profiles(HW / "eno3/sod.png", "sod", [("ENO-3", gas_case("eno3", "sod", 200)),
                                           ("ГКР", gas_case("gkr", "sod", 200))], "Сод, N = 200")
     from process_results import plt, save
@@ -163,8 +176,8 @@ def eno_comparison():
         for label, folder in (("характеристические", gas_case("eno3", test, 100)),
                               ("консервативные", gas_case("eno3", test, 100, options=conservative))):
             case = read_case(folder)
-            ax.plot(case.x, case.values["density"][-1], marker=".", lw=.9, label=label)
-        ax.set(title=f"ENO-3, {test}, N = 100", xlabel="Координата x", ylabel="Плотность ρ")
+            ax.plot(case.x, case.values["density"][-1], marker=".", lw=.9, label=label + " переменные")
+        ax.set(title=f"ENO-3, {TITLES[test]}, N = 100", xlabel="Координата x", ylabel="Плотность ρ")
         ax.grid(alpha=.2)
     axes[0].legend(frameon=False, fontsize=8)
     save(fig, HW / "eno3/variables.png")

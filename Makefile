@@ -51,7 +51,7 @@ check-zachet:
 check-head:
 	python3 check_zachet.py --head $(if $(MEMBERS),--members $(MEMBERS))
 
-.PHONY: hw-status hw-run hw-plot hw-drafts
+.PHONY: hw-status hw-run hw-plot hw-drafts hw-reports
 hw-status:
 	python3 hw_series.py status
 
@@ -67,3 +67,6 @@ hw-drafts:
 		xelatex -interaction=nonstopmode -halt-on-error -output-directory=build/hw hw/$$name.tex > build/hw/$$name.stdout || { tail -25 build/hw/$$name.stdout; exit 1; }; \
 		echo build/hw/$$name.pdf; \
 	done
+
+hw-reports: hw-drafts
+	cp build/hw/eno3.pdf build/hw/weno5.pdf build/hw/semenov.pdf build/hw/maccormack.pdf hw/
