@@ -1,3 +1,4 @@
+#include "numerics/methods/MacCormackStages.hpp"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -70,8 +71,7 @@ void TransportOperator1D::evaluateForStep(const State<1>& state, double dt,
     for (std::size_t i = 0; i < n; ++i) values[i] = u[i];
     const auto rates0 = transport::macCormackRates(
         values, [&](double v) { return model_.physicalFlux(v); }, dt, dx,
-        !(alternate_ && steps_ % 2 == 1));
-    ++steps_;
+        maccormack::forward(alternate_, steps_));
     for (std::size_t i = 0; i < n; ++i) du[i] = rates0[i];
   } else if (scheme_ == TransportScheme::Slopes) {
     // (15б.3): u*_{i+1/2} = u_i + (1-C)/2 s_i — среднее части p, прошедшей грань.

@@ -6,6 +6,7 @@
 
 | Расчёт | Где хранится состояние | Как получить результат |
 |---|---|---|
+| Каверна 2D | Плотность и два импульса в узлах | [`cavity-cli`](cavity.md) |
 | Линейный перенос | Одно поле средних `u` на периодической сетке | [`transport-cli`](running.md#transport-cli) · [Серия](transport.md#серия-и-проверка) |
 | Точный профиль газа | Два состояния и решение задачи Римана | [`solver-cli`, v3](running.md#собрать-и-запустить) |
 | Конечные объёмы | Средние в ячейках неподвижной сетки | [`solver-cli`, v4](../../README.md#сеточный-расчёт-сода) |
@@ -14,6 +15,7 @@
 
 ```mermaid
 flowchart TD
+    CA["cavity-cli"] --> CS["CavityStepper"] --> CF["State&lt;2&gt; в узлах"]
     A["solver-cli · v3"] --> B["EulerRun"] --> R["ExactEulerRiemannSolver"]
     C["solver-cli · v4"] --> D["FiniteVolumeRun"] --> E["ExplicitSolver"]
     E --> F["ExplicitEuler и FiniteVolume"] --> Face["RiemannFlux"]

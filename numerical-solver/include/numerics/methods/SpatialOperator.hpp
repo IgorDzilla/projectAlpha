@@ -9,6 +9,9 @@ template <std::size_t Dim> class SpatialOperator {
 public:
   virtual ~SpatialOperator() = default;
 
+  // Уведомление после успешной проверки и принятия слоя, один раз за шаг.
+  virtual void onStepAccepted(std::size_t) noexcept {}
+
   /*
    * Заполняет все производные, не меняя входной слой.
    */

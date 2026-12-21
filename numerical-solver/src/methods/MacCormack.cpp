@@ -1,3 +1,4 @@
+#include "numerics/methods/MacCormackStages.hpp"
 #include "numerics/methods/MacCormack.hpp"
 
 #include <algorithm>
@@ -96,8 +97,7 @@ void MacCormackEuler::evaluateForStep(const State<1>& state, double dt,
     f[k] = toVec(gas_.physicalFlux(w[k]));
   }
   // Предиктор вперёд и корректор назад; при чередовании на нечётных шагах наоборот.
-  const bool forward = !(alternate_ && steps_ % 2 == 1);
-  ++steps_;
+  const bool forward = maccormack::forward(alternate_, steps_);
   // Поток на грани k+1/2 по (23.16): ½[F(U_{k+1}) + F(U*_k)] или зеркально ½[F(U_k) + F(U*_{k+1})].
   std::vector<Vec> face(n + 1);
   for (std::size_t j = 0; j <= n; ++j) {

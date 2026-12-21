@@ -17,6 +17,7 @@ add_library(numerics STATIC
   src/problems/TransportProblem1D.cpp
   src/diagnostics/CrossMetrics.cpp
   src/integrators/CrossStepper.cpp
+  src/integrators/CavityStepper.cpp
   src/problems/CrossProblem1D.cpp
   src/diagnostics/DensityMetrics.cpp
   src/problems/RiemannProblem1D.cpp
@@ -72,6 +73,10 @@ add_executable(wave-cli
   apps/wave-cli/WaveRun.cpp
 )
 target_link_libraries(wave-cli PRIVATE config-reader numerics)
+
+add_executable(cavity-cli apps/cavity-cli/main.cpp)
+target_include_directories(cavity-cli PRIVATE "${TOML_INCLUDE_DIR}")
+target_link_libraries(cavity-cli PRIVATE numerics)
 
 add_executable(cross-cli
   apps/cross-cli/main.cpp
@@ -131,6 +136,10 @@ if(BUILD_TESTING)
   target_link_libraries(high-order-test PRIVATE numerics)
   add_test(NAME high-order COMMAND high-order-test)
 
+  add_executable(cavity-test tests/cavity-test.cpp)
+  target_link_libraries(cavity-test PRIVATE numerics)
+  add_test(NAME cavity COMMAND cavity-test)
+
   add_executable(cross-test tests/cross-test.cpp)
   target_link_libraries(cross-test PRIVATE numerics)
   add_test(NAME cross COMMAND cross-test)
@@ -159,6 +168,9 @@ if(BUILD_TESTING)
     add_test(NAME cli-transport COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/transport-cli-test.py" $<TARGET_FILE:transport-cli>
       "${CMAKE_CURRENT_SOURCE_DIR}/../configs/zachet/linear")
+    add_test(NAME cli-cavity COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cavity-cli-test.py" $<TARGET_FILE:cavity-cli>
+      "${CMAKE_CURRENT_SOURCE_DIR}/../configs/cavity.toml")
     add_test(NAME cli-cross COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cross-cli-test.py" $<TARGET_FILE:cross-cli>
       "${CMAKE_CURRENT_SOURCE_DIR}/../configs/zachet/cross")

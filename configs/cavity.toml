@@ -1,0 +1,21 @@
+# §23.18. Квадрат 1 x 1. Размеры включают граничные узлы.
+[grid]
+nx = 33
+ny = 33
+
+[problem]
+reynolds = 100
+mach = 0.05
+lid_velocity = 1.0
+initial_density = 1.0
+
+[solver]
+cfl = 0.4
+alternate = true
+t_end = 30.0
+tolerance = 1e-5
+max_steps = 2000000
+
+[output]
+directory = "../results/cavity"
+save_every = 0  # 0 — только конечное поле, иначе интервал в шагах

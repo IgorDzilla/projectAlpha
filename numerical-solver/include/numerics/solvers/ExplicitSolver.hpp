@@ -45,6 +45,7 @@ class ExplicitSolver final : public Solver<Dim> {
     state_ = std::move(candidate);
     // Учитываем шаг после принятия нового состояния. Неудачный шаг сюда не попадёт.
     ++acceptedSteps_;
+    spatial_->onStepAccepted(acceptedSteps_);
   }
 
  public:

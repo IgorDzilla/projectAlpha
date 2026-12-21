@@ -1,3 +1,4 @@
+#include "numerics/methods/MacCormackStages.hpp"
 #include "numerics/methods/HopfOperator.hpp"
 
 #include <algorithm>
@@ -45,7 +46,7 @@ void HopfOperator1D::evaluateForStep(const State<1>& state, double dt,
   const auto f = [](double v) { return 0.5 * v * v; };
   std::vector<double> du(n);
   if (scheme_ == HopfScheme::MacCormack) {
-    du = transport::macCormackRates(u, f, dt, dx, !(alternate_ && steps_ % 2 == 1));
+    du = transport::macCormackRates(u, f, dt, dx, maccormack::forward(alternate_, steps_));
   } else {
     // «Уголок»: поток на грани берётся из ячейки против направления f'(u) = u.
     std::vector<double> face(n);
@@ -55,7 +56,6 @@ void HopfOperator1D::evaluateForStep(const State<1>& state, double dt,
     }
     for (std::size_t i = 0; i < n; ++i) du[i] = (face[i == 0 ? n - 1 : i - 1] - face[i]) / dx;
   }
-  ++steps_;
   for (std::size_t i = 0; i < n; ++i) rates[0][i] = du[i];
   state.validateFields(rates);
 }

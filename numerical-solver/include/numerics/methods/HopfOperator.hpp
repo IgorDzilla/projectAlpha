@@ -13,6 +13,7 @@ class HopfOperator1D final : public SpatialOperator<1> {
                  bool alternate = false);
   HopfOperator1D(const CartesianMesh<1>&&, double, HopfScheme, bool = false) = delete;
 
+  void onStepAccepted(std::size_t n) noexcept override { steps_ = n; }
   void validate(const State<1>& state) const override;
   double maxExplicitEulerStep(const State<1>& state) const override;
   void evaluate(const State<1>& state, State<1>::Fields& rates) const override;
@@ -23,5 +24,5 @@ class HopfOperator1D final : public SpatialOperator<1> {
   double cfl_;
   HopfScheme scheme_;
   bool alternate_;
-  mutable std::size_t steps_ = 0;
+  std::size_t steps_ = 0;
 };

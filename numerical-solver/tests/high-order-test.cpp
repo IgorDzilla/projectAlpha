@@ -115,12 +115,27 @@ void linearMacCormackIsLaxWendroff() {
       auto a = initial.makeFields(), b = initial.makeFields();
       mac.evaluateForStep(initial, dt, a);
       lw.evaluateForStep(initial, dt, b);
+      mac.onStepAccepted(step + 1);
       for (std::size_t i = 0; i < 50; ++i) near(a[0][i], b[0][i], 1e-11, "MacCormack vs Lax-Wendroff");
     }
   }
 }
 
 // §23.11: f(-1) = f(1), поэтому скачок -1|1 уравнения Хопфа остаётся неподвижным.
+void macCormackRetry() {
+  CartesianMesh<1> mesh({0}, {.25}, {4});
+  State<1> state(mesh, {"u"});
+  for (int i=0; i<4; ++i) state.component(0)[i] = i+1;
+  HopfOperator1D op(mesh, 0.8, HopfScheme::MacCormack, true);
+  auto first = state.makeFields(), retry = first, reverse = first;
+  op.evaluateForStep(state, .01, first);
+  op.evaluateForStep(state, .01, retry);
+  op.onStepAccepted(1);
+  op.evaluateForStep(state, .01, reverse);
+  near(first[0][0], retry[0][0], 1e-14, "retry changed predictor direction");
+  require(std::abs(first[0][0]-reverse[0][0])>1e-5, "accepted step did not reverse direction");
+}
+
 void hopfStationaryJump() {
   CartesianMesh<1> mesh({0}, {1.0 / 40}, {40});
   State<1> state(mesh, {"u"}, 0);
@@ -183,6 +198,7 @@ int main() {
     smoothOrders();
     linearMacCormackIsLaxWendroff();
     hopfStationaryJump();
+    macCormackRetry();
     macCormackConservation();
     macCormackViscosity();
     std::cout << "High-order and MacCormack checks passed\n";

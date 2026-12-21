@@ -38,6 +38,7 @@ class TransportOperator1D : public SpatialOperator<1> {
   std::size_t totalPasses() const noexcept { return totalPasses_; }
   std::size_t maxPasses() const noexcept { return maxPasses_; }
 
+  void onStepAccepted(std::size_t n) noexcept override { steps_ = n; }
   void validate(const State<1>& state) const override;
   double maxExplicitEulerStep(const State<1>& state) const override;
   void evaluate(const State<1>& state, State<1>::Fields& rates) const override;
@@ -52,6 +53,6 @@ class TransportOperator1D : public SpatialOperator<1> {
   TVDLimiter limiter_;
   TransportSlopes slopes_;
   bool alternate_;
-  mutable std::size_t steps_ = 0;
+  std::size_t steps_ = 0;
   mutable std::size_t reconstructions_ = 0, totalPasses_ = 0, maxPasses_ = 0;
 };

@@ -18,6 +18,7 @@ class MacCormackEuler final : public SpatialOperator<1>, public EulerDiagnostics
   MacCormackEuler(const CartesianMesh<1>&&, double, double, double = 1.0, bool = false,
                   EulerBoundary = EulerBoundary::Transmissive) = delete;
 
+  void onStepAccepted(std::size_t n) noexcept override { steps_ = n; }
   void validate(const State<1>& state) const override;
   double maxExplicitEulerStep(const State<1>& state) const override;
   void evaluate(const State<1>& state, State<1>::Fields& rates) const override;
@@ -38,6 +39,7 @@ class MacCormackEuler final : public SpatialOperator<1>, public EulerDiagnostics
   double cfl_, kappa_;
   bool alternate_;
   EulerBoundary boundary_;
-  mutable std::size_t steps_ = 0, saturated_ = 0;
+  std::size_t steps_ = 0;
+  mutable std::size_t saturated_ = 0;
   mutable std::uint64_t predictedFluxes_ = 0;
 };
