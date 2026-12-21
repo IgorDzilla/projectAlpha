@@ -114,6 +114,8 @@ class ExplicitSolver final : public Solver<Dim> {
     // для CSV. Начальный слой тоже относится к результату расчёта.
     if (observer) observer(state_);
 
+    const double startTime = state_.time();
+    double fixedDt = 0;
     std::size_t steps = 0;
     while (state_.time() < endTime) {
       if (steps == options.maxSteps)
@@ -122,9 +124,18 @@ class ExplicitSolver final : public Solver<Dim> {
       if (!std::isfinite(remaining))
         throw std::invalid_argument("Time interval cannot be represented");
       // Последний шаг укорачивается, чтобы завершить ровно в endTime.
-      const double dt = std::min(maxTimeStep(), remaining);
-      // Для последнего шага сохраняем в точности запрошенное конечное время.
-      const double nextTime = dt == remaining ? endTime : state_.time() + dt;
+      const double limit = maxTimeStep();
+      if (steps == 0) fixedDt = limit;
+      const double dt = std::min(options.fixedStep ? fixedDt : limit, remaining);
+      if (dt > limit)
+        throw std::runtime_error("Fixed time step exceeds the current limit");
+      double nextTime = dt == remaining ? endTime : state_.time() + dt;
+      if (options.fixedStep && dt < remaining) {
+        // Отсчёт от начала исключает накопление ошибки и лишний шаг
+        // Лакса — Фридрихса с ненулевой диффузией даже при dt → 0.
+        nextTime = std::fma(static_cast<double>(steps + 1), fixedDt, startTime);
+        if (std::nextafter(nextTime, endTime) >= endTime) nextTime = endTime;
+      }
       advance(dt, nextTime);
       ++steps;
       if (observer &&

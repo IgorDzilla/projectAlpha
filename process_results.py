@@ -1,4 +1,5 @@
 """Постобработка зачётных серий без запуска solver-cli."""
+import argparse
 import math
 import os
 import shutil
@@ -9,6 +10,7 @@ import zachet_table as z
 
 os.environ.setdefault("MPLCONFIGDIR", str(z.ROOT / "build/matplotlib"))
 from plot_toro_comparison import LABELS, plt, read_case, save_table, smear
+import plot_transport
 
 NAMES = {"godunov": "Годунов", "gk": "ГК", "gkr": "ГКР"}
 COLORS = {"godunov": "#006DAC", "gk": "#C45512", "gkr": "#00836B"}
@@ -106,7 +108,7 @@ def render(out, fresh):
     save_table(out / "orders.csv", orders)
 
 
-def main():
+def main(transport_only=False):
     results = z.TABLE.parent
     if not z.RAW.is_dir():
         raise SystemExit("Нет исходных расчётов. Выполните make run")
@@ -116,20 +118,31 @@ def main():
         table = stage / "table.csv"
         if z.TABLE.exists():
             shutil.copyfile(z.TABLE, table)
-        fresh = list(z.collect())
+        raw = z.RAW / "linear"
+        fresh = list(z.linear.collect(raw) if transport_only else z.collect())
         z.update(table, fresh)
-        z.check_current(z.read_table(table))
-        out = stage / "compare"
-        out.mkdir()
-        render(out, fresh)
-        target = results / "compare"
-        target.mkdir(exist_ok=True)
-        count = len(list(out.glob("*.png")))
-        for file in out.iterdir():
-            file.replace(target / file.name)
+        rows = z.read_table(table)
+        if transport_only:
+            z.linear.check(rows)
+        else:
+            z.check_current(rows)
+            (stage / "compare").mkdir()
+            render(stage / "compare", [r for r in fresh if r["test"] not in z.TRANSPORT])
+        (stage / "linear").mkdir()
+        plot_transport.render(stage / "linear", raw, fresh)
+        count = 0
+        for out in stage.iterdir():
+            if out.is_dir():
+                target = results / out.name
+                target.mkdir(exist_ok=True)
+                count += len(list(out.glob("*.png")))
+                for file in out.iterdir():
+                    file.replace(target / file.name)
         table.replace(z.TABLE)
-        print(f"Обновлено строк: {len(fresh)}. Рисунков: {count}. Каталог: {target}")
+        print(f"Обновлено строк: {len(fresh)}. Рисунков: {count}. Каталог: {results}")
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--transport-only", action="store_true")
+    main(parser.parse_args().transport_only)

@@ -40,6 +40,10 @@ compile_commands.json
 /results/compare/*
 !/results/compare/*.png
 !/results/compare/*.csv
+!/results/linear/
+/results/linear/*
+!/results/linear/*.png
+!/results/linear/*.csv
 **/*/results/
 cli-test-results/
 config-test-results/

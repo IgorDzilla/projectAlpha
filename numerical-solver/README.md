@@ -1,5 +1,27 @@
 # Численные решатели
 
+[Выбор решателя](docs/README.md) · [Сборка](../README.md#сборка-и-тесты) · [Проверки](tests/README.md)
+
+## Линейный перенос
+
+`transport-cli` решает уравнение переноса на периодической сетке. В `State<1>`
+хранится одно поле средних `u`. Постоянная положительная скорость задаётся в модели.
+[Классические схемы и TVD](docs/transport.md) используют общий цикл `ExplicitSolver<1>`.
+
+Из корня репозитория выполните
+
+```sh
+cmake -S numerical-solver -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target transport-cli
+./build/transport-cli configs/zachet/linear/composite.toml --output-dir results/composite-demo
+```
+
+Выберите новый или пустой каталог. На 100 ячейках с Minmod программа выполнит
+1000 шагов до t = 5. Проверьте в `run.txt` начальную и конечную массу около 0,45.
+В `solution.csv` будут два слоя, в `history.csv` — 1001 строка данных с учётом старта.
+
+[Параметры](docs/running.md#transport-cli) · [Шаг по коду](docs/transport-chain.md) · [Пример на C++](docs/grid.md#линейный-перенос) · [Файлы](docs/results.md#transport-cli) · [Серия](docs/transport.md#серия-и-проверка)
+
 ## Лагранжева газовая динамика
 
 [`cross-cli`](docs/cross.md) решает задачу о распаде разрыва на подвижной сетке.
@@ -65,8 +87,8 @@ cmake --build build --target solver-cli
 
 Каталог результата должен быть новым или пустым. `solution.csv` содержит
 начальные значения и точный профиль при `domain.t[1]` в `grid.points` точках.
-`run.txt` содержит найденные `p_star`, `u_star`, типы и скорости волн. Графики
-записываются в `results/sod-1/plots/`. Для Python нужны NumPy и Matplotlib.
+`run.txt` содержит найденные `p_star`, `u_star`, типы и скорости волн. Для построения графиков в `results/sod-1/plots/` запустите
+[постобработку](docs/running.md#графики) с NumPy и Matplotlib.
 
 [Подробная инструкция](docs/running.md) · [Карта модулей](docs/README.md).
 Для постобработки см. [форматы результатов](docs/results.md#python).

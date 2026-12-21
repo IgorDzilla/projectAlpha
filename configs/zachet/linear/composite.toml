@@ -1,0 +1,25 @@
+config_version = 1
+
+[problem]
+type = "linear_transport_1d"
+
+[parameters]
+speed = 1.0
+
+[domain]
+x = [0.0, 1.0]
+t = [0.0, 5.0]
+
+[grid]
+cells = 100
+
+[initials]
+type = "composite"
+
+[boundaries]
+type = "periodic"
+
+[solver]
+scheme = "tvd"
+limiter = "minmod"
+cfl = 0.5

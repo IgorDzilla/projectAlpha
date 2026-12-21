@@ -12,6 +12,9 @@ endif()
 
 # Численное ядро: не читает TOML и не содержит main(). Его используют все CLI.
 add_library(numerics STATIC
+  src/diagnostics/TransportMetrics.cpp
+  src/methods/TransportOperator.cpp
+  src/problems/TransportProblem1D.cpp
   src/diagnostics/CrossMetrics.cpp
   src/integrators/CrossStepper.cpp
   src/problems/CrossProblem1D.cpp
@@ -71,6 +74,14 @@ add_executable(cross-cli
 target_include_directories(cross-cli PRIVATE "${TOML_INCLUDE_DIR}")
 target_link_libraries(cross-cli PRIVATE numerics)
 
+add_executable(transport-cli
+  apps/transport-cli/main.cpp
+  apps/transport-cli/config/TransportConfig.cpp
+  apps/transport-cli/TransportRun.cpp
+)
+target_include_directories(transport-cli PRIVATE "${TOML_INCLUDE_DIR}")
+target_link_libraries(transport-cli PRIVATE numerics)
+
 include(CTest)
 if(BUILD_TESTING)
   # Каждый add_test запускает отдельный процесс. cli-toro-* проходит через
@@ -94,6 +105,10 @@ if(BUILD_TESTING)
       -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-test.cmake")
   endforeach()
 
+  add_executable(transport-test tests/transport-test.cpp)
+  target_link_libraries(transport-test PRIVATE numerics)
+  add_test(NAME transport COMMAND transport-test)
+
   add_executable(cross-test tests/cross-test.cpp)
   target_link_libraries(cross-test PRIVATE numerics)
   add_test(NAME cross COMMAND cross-test)
@@ -115,6 +130,9 @@ if(BUILD_TESTING)
 
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME cli-transport COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/transport-cli-test.py" $<TARGET_FILE:transport-cli>
+      "${CMAKE_CURRENT_SOURCE_DIR}/../configs/zachet/linear")
     add_test(NAME cli-cross COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cross-cli-test.py" $<TARGET_FILE:cross-cli>
       "${CMAKE_CURRENT_SOURCE_DIR}/../configs/zachet/cross")

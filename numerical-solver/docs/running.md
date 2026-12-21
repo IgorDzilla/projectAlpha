@@ -4,12 +4,66 @@
 
 | Задача | Инструкция |
 |---|---|
+| Линейный перенос | [transport-cli и его TOML](#transport-cli) · [Серия из 56 расчётов](transport.md#серия-и-проверка) |
 | Лагранжева схема «крест» | [cross-cli и его TOML](#cross-cli) |
 | Точный распад разрыва | [solver-cli v3](#собрать-и-запустить) · [Параметры](#параметры-toml) |
 | Метод конечных объёмов | [solver-cli v4](../../README.md#сеточный-расчёт-сода) |
 | Волновое уравнение | [wave-cli](../README.md#одномерное-волновое-уравнение) |
 
 Все команды выполняются из корня репозитория.
+
+## transport-cli
+
+[Синусоида](../../configs/zachet/linear/sine.toml) · [Ступенька и гладкий импульс](../../configs/zachet/linear/composite.toml) · [Чтение параметров](../apps/transport-cli/config/TransportConfig.cpp#L47) · [Выходные файлы](results.md#transport-cli)
+
+Соберите приложение и проверьте первый пример без записи файлов.
+
+```sh
+cmake -S numerical-solver -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target transport-cli
+./build/transport-cli configs/zachet/linear/sine.toml
+```
+
+В сводке должны быть `status=complete`, `scheme=upwind`, `final_time=1` и `accepted_steps=40`.
+Для сравнения двух ограничителей оставьте исходный пример без изменений. В копии замените
+только `limiter = "minmod"` на `limiter = "mc"`. Следующие команды создают отдельные
+каталоги для обоих вариантов в уникальной временной папке.
+
+```sh
+demo=$(mktemp -d)
+sed 's/limiter = "minmod"/limiter = "mc"/' configs/zachet/linear/composite.toml > "$demo/mc.toml"
+./build/transport-cli configs/zachet/linear/composite.toml --output-dir "$demo/minmod"
+./build/transport-cli "$demo/mc.toml" --output-dir "$demo/mc"
+grep -E '^(scheme|accepted_steps|L1|TV_growth)=' "$demo/minmod/run.txt" "$demo/mc/run.txt"
+```
+
+Оба расчёта займут 1000 шагов. В `scheme` появятся `tvd_minmod` и `tvd_mc`.
+В этом примере `L1` по полному профилю составляет около 0,109857 у Minmod
+и 0,044647 у MC. Отдельные запуски не обновляют общую таблицу.
+
+### Параметры переноса
+
+| Ключ | Допустимое значение |
+|---|---|
+| `config_version` | Целое число `1`. Версия относится к формату `transport-cli`. |
+| `problem.type` | `"linear_transport_1d"` |
+| `parameters.speed` | Конечная положительная скорость a |
+| `domain.x`, `domain.t` | Отрезок `[0, 1]` и пара `[t_start, t_end]` с t_end ≥ t_start. Время сдвига профиля отсчитывается от t_start. |
+| `grid.cells` | Целое N ≥ 2 для `upwind`, N ≥ 3 для остальных схем |
+| `initials.type` | `"sine"` или `"composite"`. Формулы приведены в [описании серии](transport.md#серия-и-проверка). |
+| `boundaries.type` | `"periodic"` |
+| `solver.scheme` | `"upwind"`, `"lax_friedrichs"`, `"lax_wendroff"`, `"beam_warming"` или `"tvd"` |
+| `solver.limiter` | Обязателен только для `"tvd"`. Допустимы `"minmod"`, `"vanleer"`, `"superbee"`, `"mc"`. Для классической схемы ключ следует удалить. |
+| `solver.cfl` | Число из (0, 1]. В зачётной серии используется 0,5. |
+| `output.directory` | Необязательная секция `[output]`. Если она указана, требуется непустая строка `directory` с путём относительно папки TOML или абсолютным путём. |
+
+Кроме `output.directory` и зависящего от схемы `solver.limiter`, все поля таблицы обязательны. Неизвестные ключи отклоняются.
+Параметр `--output-dir` имеет приоритет и отсчитывается от рабочего каталога.
+Для записи выберите новый или пустой каталог. Сводка печатается в терминале даже без записи.
+
+Если появляется `Expected a known TVD limiter`, проверьте, что в TOML указаны
+`scheme = "tvd"` и отдельный `limiter`. Имя вида `tvd_mc` используется в результатах.
+Синтаксис волнового TOML v1 описан [отдельно](../../utils/toml_config_spec.md).
 
 ## cross-cli
 

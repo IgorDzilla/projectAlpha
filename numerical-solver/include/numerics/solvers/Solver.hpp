@@ -8,6 +8,7 @@
 struct RunOptions {
   std::size_t saveEvery = 1;
   std::size_t maxSteps = 1000000;
+  bool fixedStep = false;  // Равномерная сетка времени до последнего шага.
 };
 
 /* Управляет полным расчётом во времени через общий интерфейс.

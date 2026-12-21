@@ -22,12 +22,12 @@ test-debug: debug
 .PHONY: table check-table
 
 table: release
-	python3 zachet_table.py all
+	OMP_NUM_THREADS=1 python3 zachet_table.py all
 
 check-table:
 	python3 zachet_table.py check
 
-.PHONY: all run plot
+.PHONY: all run plot transport
 
 all: run
 	python3 process_results.py
@@ -37,3 +37,7 @@ run: release
 
 plot:
 	python3 process_results.py
+
+transport: release
+	OMP_NUM_THREADS=1 python3 zachet_table.py transport
+	python3 process_results.py --transport-only

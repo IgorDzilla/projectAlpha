@@ -36,7 +36,9 @@ auto config = tomlprocessor::ConfigProcessor::parse_file("utils/test.toml");
 
 ## Как это связано с текущим CLI
 
-- `solver-cli` запускает газовые задачи из `configs/toro_*.toml`. Это формат версии 3. Его читает `EulerConfig`.
+- [`transport-cli`](../numerical-solver/docs/running.md#transport-cli) читает собственный TOML v1 через [TransportConfig.cpp](../numerical-solver/apps/transport-cli/config/TransportConfig.cpp). Он использует `toml.hpp` напрямую.
+- [`cross-cli`](../numerical-solver/docs/running.md#cross-cli) читает параметры подвижной сетки через [CrossConfig.cpp](../numerical-solver/apps/cross-cli/CrossConfig.cpp).
+- `solver-cli` запускает газовые задачи из `configs/toro_*.toml`. Их формат v3 и сеточный формат v4 читает `EulerConfig`.
 - `ConfigProcessor` из этой папки читает волновой формат версии 1 и использует ExprTk для выражений.
 - Волновой расчёт запускает `wave-cli` с `configs/wave_1d.toml`; он поддерживает
   закреплённые концы и источники `constant`/`function`.

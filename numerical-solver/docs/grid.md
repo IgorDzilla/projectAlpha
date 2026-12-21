@@ -2,6 +2,7 @@
 
 [Карта модулей](README.md) · [Газовая модель](riemann.md) · [Выходные файлы](results.md)
 
+На неподвижной сетке можно решить [задачу переноса](#линейный-перенос) с одним полем средних.
 В библиотеке `numerics` есть два способа представить одномерное течение газа.
 При [неподвижной сетке](#сетка-и-состояние) через границы ячеек перетекает масса.
 В [лагранжевой схеме](#подвижная-сетка) масса ячейки фиксирована, а её границы движутся с газом.
@@ -20,6 +21,10 @@
 
 [`RiemannProblem1D`](../include/numerics/problems/RiemannProblem1D.hpp) получает левое и правое примитивные состояния, `x0` и γ. `initialState(mesh, time)` возвращает `State<1>` со средними консервативными величинами. Когда разрыв проходит через ячейку, вес каждого исходного состояния равен доле длины ячейки с соответствующей стороны. Усреднение консервативное. Например, для импульса усредняется `ρu`.
 
+[`TransportProblem1D`](../src/problems/TransportProblem1D.cpp#L40) получает функцию начального профиля и точки смены формул.
+Метод `initialState(mesh, time)` присваивает заданное время исходному профилю.
+Для точного решения через `exactAverage(mesh, model, elapsed)` передавайте разность времён `elapsed = t − t₀`.
+
 ## Пространственный оператор
 
 [`FiniteVolume`](../include/numerics/methods/FiniteVolume.hpp) рассчитывает шаг по примитивным переменным в физических ячейках. Для реконструкции оператор добавляет по одной фиктивной ячейке с каждого края и заполняет их по заданным граничным условиям.
@@ -37,10 +42,61 @@ dUᵢ/dt = (Fᵢ₋½ − Fᵢ₊½) / Δx
 | --- | --- |
 | [`TimeIntegrator<Dim>`](../include/numerics/integrators/TimeIntegrator.hpp) | Принимает состояние, оператор и допустимый `dt`. Возвращает новые поля. |
 | [`ExplicitEuler<Dim>`](../include/numerics/integrators/ExplicitEuler.hpp) | Вызывает `evaluateForStep()` и считает `U_new = U_old + dt · rates` для каждой компоненты. |
-| [`Solver<Dim>`, `RunOptions`](../include/numerics/solvers/Solver.hpp) | Интерфейс `state()`, `maxTimeStep()`, `step(dt)`, `run(endTime, observer, options)`. Опции задают частоту сохранения и предел по числу шагов. |
+| [`Solver<Dim>`, `RunOptions`](../include/numerics/solvers/Solver.hpp) | Интерфейс `state()`, `maxTimeStep()`, `step(dt)`, `run(endTime, observer, options)`. Опции задают частоту вызова наблюдателя, предел числа шагов и режим постоянного шага. |
 | [`ExplicitSolver<Dim>`](../include/numerics/solvers/ExplicitSolver.hpp) | Хранит текущее состояние и владеет оператором и интегратором. Выбирает минимум ограничений по шагу, укорачивает последний шаг до `endTime` и принимает новый слой после проверки. |
 
 Наблюдатель получает `const State<Dim>&` на старте, после каждого `saveEvery` шагов и на финише. Это место для записи результата или расчёта диагностик.
+
+У `RunOptions` по умолчанию `saveEvery = 1`, `maxSteps = 1000000`, `fixedStep = false`.
+При `fixedStep = true` решатель запоминает первый допустимый шаг и вычисляет очередной момент
+от начала текущего `run` по номеру шага. Последний шаг может быть короче. Если допустимый
+предел стал меньше запрошенного шага, решатель остановится с ошибкой. Для переноса
+с постоянной скоростью предел по CFL остаётся неизменным.
+
+## Линейный перенос
+
+Пример выполняет [один шаг на пяти ячейках](transport-chain.md#первый-шаг-вручную)
+без TOML. Сохраните блок в `build/transport-demo.cpp` после `make build`.
+
+```cpp
+#include "numerics/integrators/ExplicitEuler.hpp"
+#include "numerics/methods/TransportUpwind.hpp"
+#include "numerics/solvers/ExplicitSolver.hpp"
+#include <array>
+#include <iostream>
+#include <memory>
+#include <utility>
+
+int main() {
+  CartesianMesh<1> mesh({0.0}, {0.2}, {5});
+  State<1> initial(mesh, {"u"});
+  const std::array<double, 5> u{2, -1, 3, 4, 0};
+  for (std::size_t i = 0; i < u.size(); ++i)
+    initial.component(0)[i] = u[i];
+
+  auto op = std::make_unique<TransportUpwind1D>(
+      mesh, TransportEquation1D(1.0), 0.5);
+  ExplicitSolver<1> solver(std::move(initial), std::move(op),
+                           std::make_unique<ExplicitEuler<1>>(), 1.0);
+  solver.step(0.1);
+  for (std::size_t i = 0; i < u.size(); ++i)
+    std::cout << solver.state().component(0)[i] << ' ';
+  std::cout << '\n';
+}
+```
+
+Команды для одноконфигурационной сборки CMake на macOS или Linux из корня проекта
+
+```sh
+c++ -std=c++17 -I numerical-solver/include build/transport-demo.cpp build/libnumerics.a -o build/transport-demo
+./build/transport-demo
+```
+
+Ожидаемый вывод — `1 0.5 1 3.5 2`. Последний аргумент конструктора решателя ограничивает
+шаг сверху. Здесь срабатывает более строгая граница CFL·Δx/a = 0,1. Для остальных схем
+создайте [`TransportOperator1D`](../include/numerics/methods/TransportOperator.hpp) с нужным
+`TransportScheme` и при необходимости `TVDLimiter`. Вызов `evaluate` без `dt` поддерживает
+только схема против потока. Интегратор использует `evaluateForStep` для всех восьми вариантов.
 
 ## Пример из C++
 

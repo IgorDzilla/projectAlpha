@@ -1,8 +1,18 @@
 #pragma once
 
-#include "../models/TransportEquation.hpp"
-#include "SpatialOperator.hpp"
+#include "TransportOperator.hpp"
 
-class TransportUpwind1D final : public SpatialOperator<1> {
-  TransportUpwind1D(const CartesianMesh)
+// Противопоточная схема при положительной скорости.
+// CHECK: LIN_UPWIND
+inline double upwindRate(double left, double cell, double speed, double dx) {
+  return speed * (left - cell) / dx;
 }
+
+class TransportUpwind1D final : public TransportOperator1D {
+ public:
+  TransportUpwind1D(const CartesianMesh<1>& mesh, TransportEquation1D model,
+                    double cfl)
+      : TransportOperator1D(mesh, model, cfl, TransportScheme::Upwind) {}
+  TransportUpwind1D(const CartesianMesh<1>&&, TransportEquation1D,
+                    double) = delete;
+};

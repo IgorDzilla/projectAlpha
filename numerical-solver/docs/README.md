@@ -6,6 +6,7 @@
 
 | Расчёт | Где хранится состояние | Как получить результат |
 |---|---|---|
+| Линейный перенос | Одно поле средних `u` на периодической сетке | [`transport-cli`](running.md#transport-cli) · [Серия](transport.md#серия-и-проверка) |
 | Точный профиль газа | Два состояния и решение задачи Римана | [`solver-cli`, v3](running.md#собрать-и-запустить) |
 | Конечные объёмы | Средние в ячейках неподвижной сетки | [`solver-cli`, v4](../../README.md#сеточный-расчёт-сода) |
 | Лагранжев «крест» | Движущиеся узлы и ячейки постоянной массы | [`cross-cli`](running.md#cross-cli) |
@@ -21,6 +22,10 @@ flowchart TD
     I -->|эталон после цикла| R
     R --> M["EulerEquations"]
     K --> M
+    P["transport-cli"] --> Q["runTransport"] --> E
+    Q --> U["TransportProblem1D и TransportEquation1D"]
+    E --> S["ExplicitEuler и TransportOperator1D"]
+    E -->|наблюдатель переноса| Y["transport::History"]
     W["wave-cli"] --> V["WaveRun"] --> E
     E --> T["CentralWaveStepper и CentralDifference1D"]
 ```
@@ -28,17 +33,22 @@ flowchart TD
 В методе Годунова решение задачи Римана даёт поток на грани. В «кресте» узлы
 ускоряются под действием разности давлений. Точное решение нужно для оценки ошибки
 после расчёта. Подробные разборы с переходами к строкам исходников доступны для
-[ГК](godunov-kolgan-chain.md), [ГКР](godunov-kolgan-rodionov-chain.md) и [«креста»](cross-chain.md).
+[переноса](transport-chain.md), [ГК](godunov-kolgan-chain.md), [ГКР](godunov-kolgan-rodionov-chain.md) и [«креста»](cross-chain.md).
 
 ## Модули
 
 | Модуль | За что отвечает | Где читать |
 | --- | --- | --- |
+| `apps/transport-cli/` | Чтение TOML, настройка решателя, вывод профилей и истории | [Запуск](running.md#transport-cli) · [Результаты](results.md#transport-cli) |
+| `TransportEquation1D`, `TransportProblem1D` | Скорость и физический поток, начальные и точные средние | [Постановка](transport.md) |
+| `TransportOperator1D`, `TransportFlux.hpp`, `TVDLimiter.hpp` | Периодические соседи, приращения и ограниченные потоки | [Один шаг](transport-chain.md) |
+| `TransportMetrics.hpp` | Ошибки, масса и история полной вариации | [Диагностика](results.md#transport-cli) |
+| `zachet_table.py`, `transport_series.py`, `process_results.py`, `plot_transport.py` | Запуск серий, проверка, общая таблица и графики | [Общий запуск](../../README.md#общий-запуск-зачётных-серий) |
 | `apps/cross-cli/` | Чтение TOML, цикл по времени, сравнение с эталоном и запись пяти CSV | [Раздел 3](cross.md) |
 | `CrossProblem1D`, `CrossState`, `CrossStepper`, `CrossMetrics` | Начальная сетка, узлы и ячейки, один шаг и баланс | [Устройство «креста»](cross-chain.md) |
 | `scripts/run_cross.py` | Подбор CFL, 8 основных и 16 контрольных расчётов, таблицы и рисунки | [Серия 3.4](cross.md#серия-34) |
 | `apps/solver-cli/` | Аргументы, газовый TOML v3/v4, точный профиль или сеточный расчёт, запись результатов | [Запуск](running.md) |
-| `configs/` | Входы для газа, «креста» и волновой задачи | [Входные параметры](running.md) |
+| `configs/` | Входы для переноса, газа, «креста» и волновой задачи | [Входные параметры](running.md) |
 | `core/` | Геометрия сетки, место хранения величин, поля и время | [Сетка и состояние](grid.md#сетка-и-состояние) |
 | `models/` | Примитивные и консервативные величины, уравнение состояния, физический поток и раскладка полей Эйлера | [Газовая модель](riemann.md#состояние-газа) |
 | `problems/` | Начальные средние по ячейкам для задачи Римана | [Начальные данные](grid.md#начальные-данные) |
@@ -58,6 +68,7 @@ flowchart TD
 | `numerics` | Статическая библиотека. Публичные заголовки подключаются как `numerics/…`. |
 | `euler-app` | Статическая библиотека с `EulerConfig` и `runEuler()`. Линкуется с `numerics`. |
 | `solver-cli` | Исполняемый файл. Внутри вызывает `euler-app`. |
+| `transport-cli` | Исполняемый файл из `apps/transport-cli/`. Использует `numerics` и заголовок `utils/toml.hpp`. |
 | `cross-cli` | Исполняемый файл из `apps/cross-cli/`. Использует `numerics` и заголовок `utils/toml.hpp`. |
 | `wave-cli` | Волновое приложение, связанное с `numerics` и `config-reader`. |
 | `config-reader` | Статическая библиотека для волнового TOML. Собирает `toml-processor.cpp` и `math-expression.cpp`. |

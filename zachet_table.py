@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import tomllib
 
+import transport_series as linear
 from solver_run import config_text, run
 
 ROOT = Path(__file__).resolve().parent
@@ -27,8 +28,7 @@ SIZES = {"smooth": (20, 40, 80, 160), "sod": (50, 100, 200, 400, 800),
 TRANSPORT = {"lin_sine", "adv_step", "adv_sin2"}
 EULER = set(METHODS) | {"semenov", "eno3", "weno5", "maccormack"}
 NAMES = {
-    "scheme": EULER | set("""upwind lax_friedrichs lax_wendroff beam_warming tvd_minmod
-        tvd_vanleer tvd_superbee tvd_mc cross_q0 cross_q1 cross_q2 cross_q12 maccormack_k0
+    "scheme": EULER | set(linear.SCHEMES) | set("""cross_q0 cross_q1 cross_q2 cross_q12 maccormack_k0
         lin_godunov lin_minmod lin_vanleer semenov_s0 semenov_mm semenov_vl semenov_sim""".split()),
     "flux": set("exact roe roe_nofix osher hll hllc none".split()),
     "test": set(SIZES) | TRANSPORT | {"hopf", "recon_sin"},
@@ -59,17 +59,32 @@ RAW = ROOT / "results/zachet"
 REFERENCE_POINTS = 4000
 
 
-def calculate_case(folder, config):
+def calculate_case(folder, config, cli="solver-cli"):
     folder.mkdir(parents=True, exist_ok=True)
     # CLI требует пустой каталог. Заменяем только выходные файлы успешного запуска.
     with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
         output = Path(tmp) / folder.name
-        meta = run(ROOT / "build/solver-cli", config, output)
+        meta = run(ROOT / "build" / cli, config, output)
         if meta.get("status") != "complete" or meta.get("error"):
             raise ValueError(f"{folder}: {meta.get('error', meta.get('status'))}")
-        for name in ("solution.csv", "run.txt"):
+        files = ["solution.csv", "run.txt"]
+        if cli == "transport-cli":
+            files.append("history.csv")
+        for name in files:
             (output / name).replace(folder / name)
         output.with_suffix(".toml").replace(folder.with_suffix(".toml"))
+
+
+def calculate_transport():
+    raw = RAW / "linear"
+    raw.mkdir(parents=True, exist_ok=True)
+    marker = raw / ".incomplete"
+    marker.touch()
+    for scheme, profile, n in linear.series():
+        calculate_case(raw / scheme / profile / str(n),
+                       linear.config_text(scheme, profile, n), "transport-cli")
+    marker.unlink()
+    print(f"Расчётов переноса: {sum(1 for _ in linear.series())}")
 
 
 def calculate():
@@ -81,8 +96,9 @@ def calculate():
         calculate_case(RAW / scheme / test / str(n), config_text(problem(test), n, internal, cfl))
     for test in RIEMANN:
         calculate_case(RAW / "exact" / test, config_text(problem(test), REFERENCE_POINTS))
+    calculate_transport()
     marker.unlink()
-    print(f"Расчётов: {sum(1 for _ in series())}, точных профилей: {len(RIEMANN)}")
+    print(f"Расчётов газа: {sum(1 for _ in series())}, точных профилей: {len(RIEMANN)}")
 
 
 def collect():
@@ -107,7 +123,7 @@ def collect():
         yield dict(zip(FIELDS, (scheme, "exact", test, n, cfl, end,
                                length * float(meta["epsilon_n"]), meta["linf"],
                                meta["integration_seconds"], meta["accepted_steps"], "")))
-
+    yield from linear.collect(RAW / "linear")
 
 def read_table(path):
     rows = {}
@@ -181,6 +197,7 @@ def check_current(rows):
         print(f"{scheme} smooth N={n1},{n2}: p={order:.4f}, минимум {minimum}")
         if order < minimum:
             raise ValueError(f"{scheme}: порядок ниже порога")
+    linear.check(rows)
     missing = EULER - {r["scheme"] for r in rows.values() if r["test"] == "smooth" and r["N"] == "160"}
     if missing:
         print("Ещё нужны для 6.1 на N=160:", ", ".join(sorted(missing)))
@@ -188,13 +205,15 @@ def check_current(rows):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["run", "collect", "check", "all"])
+    parser.add_argument("action", choices=["run", "collect", "check", "all", "transport"])
     args = parser.parse_args()
+    if args.action == "transport":
+        calculate_transport()
     if args.action in ("run", "all"):
         calculate()
     if args.action in ("collect", "all"):
         update(TABLE)
-    if args.action != "run":
+    if args.action not in ("run", "transport"):
         rows = read_table(TABLE)
         print(f"Формат верен, расчётов: {len(rows)}")
         check_current(rows)

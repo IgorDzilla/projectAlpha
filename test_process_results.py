@@ -27,14 +27,42 @@ class ProcessingTests(unittest.TestCase):
                   patch.object(z, "run", side_effect=AssertionError("повторный запуск CLI"))):
                 shutil.copytree(Path(__file__).parent / "configs", Path(tmp) / "configs")
                 post.main()
-                self.assertEqual(len(z.read_table(z.TABLE)), len(list(z.series())))
+                self.assertEqual(len(z.read_table(z.TABLE)), len(list(z.series())) + 72)
+                linear = results / "linear"
+                self.assertEqual(len(list(linear.glob("*.png"))), 4)
+                self.assertEqual(len((linear / "orders.csv").read_text().splitlines()), 41)
                 out = results / "compare"
                 self.assertEqual(len(list(out.glob("*.png"))), 15)
                 for name in ("orders.csv", "sod_widths.csv"):
                     self.assertEqual(len((out / name).read_text().splitlines()), 7)
-                before = {p: p.read_bytes() for p in [z.TABLE, *out.iterdir()]}
+                before = {p: p.read_bytes() for p in [z.TABLE, *out.iterdir(), *linear.iterdir()]}
                 (raw / "godunov/smooth/20/solution.csv").unlink()
                 with self.assertRaises(FileNotFoundError):
                     post.main()
                 for path, content in before.items():
                     self.assertEqual(path.read_bytes(), content)
+
+    @unittest.skipUnless((z.RAW / "linear/upwind/sine/20/run.txt").exists(), "сначала выполните make transport")
+    def test_linear(self):
+        raw = z.RAW / "linear"
+        rows = list(z.linear.collect(raw))
+        self.assertEqual(len(list(z.linear.series())), 56)
+        self.assertEqual(len(rows), 72)
+        self.assertEqual(sum(r["test"] == "lin_sine" for r in rows), 40)
+        for scheme in z.linear.SCHEMES:
+            for n in z.linear.COMPOSITE:
+                pair = [r for r in rows if r["scheme"] == scheme and r["N"] == n]
+                self.assertEqual([r["test"] for r in pair], ["adv_step", "adv_sin2"])
+                meta = (raw / scheme / "composite" / str(n) / "run.txt").read_text()
+                report = dict(line.split("=", 1) for line in meta.splitlines())
+                self.assertAlmostEqual(sum(r["L1"] for r in pair), float(report["L1"]))
+                self.assertEqual(max(r["Linf"] for r in pair), float(report["Linf"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "upwind/sine"
+            shutil.copytree(raw / "upwind/sine", folder)
+            history = folder / "20/history.csv"
+            lines = history.read_text().splitlines()
+            lines[2] = "1,3,0,0,0"
+            history.write_text("\n".join(lines))
+            with self.assertRaisesRegex(ValueError, "история"):
+                next(z.linear.collect(Path(tmp)))
