@@ -1,6 +1,28 @@
 # Project Alpha
 
-Одномерная газодинамика идеального газа на C++17. По конфигу v3 `solver-cli` строит точный профиль распада разрыва, а по конфигу v4 рассчитывает эволюцию средних по ячейкам.
+Одномерная газодинамика и волновое уравнение на C++17.
+
+| Задача | Программа | Пример входа |
+|---|---|---|
+| Точный распад разрыва | [`solver-cli`, v3](#точный-профиль-сода) | [Сод](configs/toro_1.toml) |
+| Годунов, ГК и ГКР на неподвижной сетке | [`solver-cli`, v4](#сеточный-расчёт-сода) | [Сод](configs/sod_fv.toml) |
+| «Крест» на подвижной сетке | [`cross-cli`](#лагранжева-схема-крест) | [Сод](configs/zachet/cross/sod.toml) · [Торо‑3](configs/zachet/cross/toro3.toml) |
+| Волна с заданными смещениями на концах | [`wave-cli`](numerical-solver/README.md#одномерное-волновое-уравнение) | [Стоячая волна](configs/wave_1d.toml) |
+
+## Лагранжева схема «крест»
+
+Узлы движутся вместе с газом. Расстояние между ними меняется, масса каждой ячейки остаётся постоянной. В [разделе 3 зачёта](numerical-solver/docs/cross.md) сравниваются четыре варианта вязкости и три формы уравнения энергии.
+
+[Устройство и первый шаг вручную](numerical-solver/docs/cross-chain.md) · [Настройки TOML](numerical-solver/docs/running.md#cross-cli) · [Расшифровка CSV](numerical-solver/docs/results.md#cross-cli)
+
+```sh
+cmake -S numerical-solver -B build-zachet-release -DCMAKE_BUILD_TYPE=Release
+cmake --build build-zachet-release --target cross-cli
+./build-zachet-release/cross-cli configs/zachet/cross/sod.toml --output-dir results/cross/sod
+python3 scripts/run_cross.py
+```
+
+Последняя команда запускает всю серию и строит графики в `results/cross/`. Для неё нужны Python 3.11+, NumPy и Matplotlib. В `table.csv` попадают только восемь основных расчётов, в `energy_balance.csv` — все 24.
 
 ## Сеточный расчёт Сода
 
@@ -130,6 +152,7 @@ python study_reconstruction.py --build build-benchmark --test 5 --output results
 | Что нужно | Документ |
 | --- | --- |
 | Понять, через какие модули проходит расчёт | [Карта модулей](numerical-solver/docs/README.md) |
+| Проследить один шаг «креста» по коду | [Цепочка вызовов](numerical-solver/docs/cross-chain.md) · [Формулы и эксперименты](numerical-solver/docs/cross.md) |
 | Запустить CLI или составить TOML | [Запуск и формат входа](numerical-solver/docs/running.md) |
 | Вызвать точный решатель из C++ | [Газовая модель и задача Римана](numerical-solver/docs/riemann.md) |
 | Собрать сеточный расчёт из библиотеки | [Сетка, потоки и интегрирование](numerical-solver/docs/grid.md) |

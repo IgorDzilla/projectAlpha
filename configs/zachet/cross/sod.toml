@@ -1,0 +1,31 @@
+[problem]
+gamma = 1.4
+t_end = 0.2
+boundary = "pressure"
+
+[grid]
+cells = 200
+x_min = 0.0
+x_max = 1.0
+
+[initials]
+discontinuity = 0.5
+
+[initials.left]
+density = 1.0
+velocity = 0.0
+pressure = 1.0
+
+[initials.right]
+density = 0.125
+velocity = 0.0
+pressure = 0.1
+
+[solver]
+energy_form = "internal"
+cfl = 0.2
+nu1 = 0.3
+nu2 = 2.0
+
+[output]
+directory = "../../../results/cross/sod"

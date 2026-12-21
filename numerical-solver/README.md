@@ -1,5 +1,24 @@
 # Численные решатели
 
+## Лагранжева газовая динамика
+
+[`cross-cli`](docs/cross.md) решает задачу о распаде разрыва на подвижной сетке.
+Координаты и скорости заданы в узлах, термодинамические величины — в ячейках.
+[Цепочка вызовов](docs/cross-chain.md) показывает, как `CrossProblem1D` создаёт
+`CrossState`, а `CrossStepper` обновляет скорости, координаты и энергию.
+[Пример на C++](docs/grid.md#подвижная-сетка) вызывает численное ядро без TOML.
+
+Из корня репозитория выполните
+
+```sh
+cmake -S numerical-solver -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target cross-cli
+./build/cross-cli configs/zachet/cross/sod.toml --output-dir results/cross/sod
+```
+
+Начните с `summary.csv` и `profile.csv`. Повторный запуск в той же папке заменит файлы расчёта.
+[Параметры](docs/running.md#cross-cli) · [Форматы CSV](docs/results.md#cross-cli) · [Вся серия](docs/cross.md#серия-34)
+
 ## Одномерное волновое уравнение
 
 `wave-cli` решает `u_tt = c²u_xx` явной центральной схемой на равномерной

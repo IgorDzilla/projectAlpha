@@ -2,32 +2,43 @@
 
 [Главная](../../README.md) · [Запуск](running.md) · [Тесты](../tests/README.md)
 
-В проекте есть два способа получить решение. Для точного профиля `solver-cli` один раз находит распад разрыва и затем запрашивает значения на нужных лучах. В сеточном режиме CLI (TOML v4) `ExplicitSolver` обновляет средние по ячейкам шаг за шагом. Оба пути используют модель Эйлера и точный локальный решатель.
+## Выбор решателя
+
+| Расчёт | Где хранится состояние | Как получить результат |
+|---|---|---|
+| Точный профиль газа | Два состояния и решение задачи Римана | [`solver-cli`, v3](running.md#собрать-и-запустить) |
+| Конечные объёмы | Средние в ячейках неподвижной сетки | [`solver-cli`, v4](../../README.md#сеточный-расчёт-сода) |
+| Лагранжев «крест» | Движущиеся узлы и ячейки постоянной массы | [`cross-cli`](running.md#cross-cli) |
+| Волновое уравнение | Узловые поля на неподвижной сетке | [`wave-cli`](../README.md#одномерное-волновое-уравнение) |
 
 ```mermaid
-flowchart LR
-    TOML["Газовый TOML v3"] --> CLI["solver-cli / EulerRun"]
-    CLI --> Exact["ExactEulerRiemannSolver"]
-    Exact --> Gas["EulerEquations"]
-    CLI --> CSV["solution.csv, run.txt"]
-
-    V4["Газовый TOML v4"] --> GridRun["solver-cli / FiniteVolumeRun"]
-    GridRun --> Init["RiemannProblem1D"] --> State["Mesh, Field, State"]
-    State --> Solver["ExplicitSolver"]
-    Solver --> Euler["ExplicitEuler"]
-    Euler --> FV["FiniteVolume"]
-    FV --> Scheme["Годунов / ГК / ГКР"]
-    FV --> Flux["GodunovFlux"]
-    Flux --> Exact
-    Solver --> Writer["CsvResultWriter"]
+flowchart TD
+    A["solver-cli · v3"] --> B["EulerRun"] --> R["ExactEulerRiemannSolver"]
+    C["solver-cli · v4"] --> D["FiniteVolumeRun"] --> E["ExplicitSolver"]
+    E --> F["ExplicitEuler и FiniteVolume"] --> G["GodunovFlux"] --> R
+    H["cross-cli"] --> I["CrossRun"] --> J["CrossProblem1D и CrossState"]
+    J --> K["CrossStepper"] --> L["CrossMetrics"]
+    I -->|эталон после цикла| R
+    R --> M["EulerEquations"]
+    K --> M
+    W["wave-cli"] --> V["WaveRun"] --> E
+    E --> T["CentralWaveStepper и CentralDifference1D"]
 ```
 
-Пошаговые цепочки с переходами к строкам исходников: [Годунов — Колган](godunov-kolgan-chain.md) · [Годунов — Колган — Родионов](godunov-kolgan-rodionov-chain.md).
+В методе Годунова решение задачи Римана даёт поток на грани. В «кресте» узлы
+ускоряются под действием разности давлений. Точное решение нужно для оценки ошибки
+после расчёта. Подробные разборы с переходами к строкам исходников доступны для
+[ГК](godunov-kolgan-chain.md), [ГКР](godunov-kolgan-rodionov-chain.md) и [«креста»](cross-chain.md).
+
+## Модули
 
 | Модуль | За что отвечает | Где читать |
 | --- | --- | --- |
+| `apps/cross-cli/` | Чтение TOML, цикл по времени, сравнение с эталоном и запись пяти CSV | [Раздел 3](cross.md) |
+| `CrossProblem1D`, `CrossState`, `CrossStepper`, `CrossMetrics` | Начальная сетка, узлы и ячейки, один шаг и баланс | [Устройство «креста»](cross-chain.md) |
+| `scripts/run_cross.py` | Подбор CFL, 8 основных и 16 контрольных расчётов, таблицы и рисунки | [Серия 3.4](cross.md#серия-34) |
 | `apps/solver-cli/` | Аргументы, газовый TOML v3/v4, точный профиль или сеточный расчёт, запись результатов | [Запуск](running.md) |
-| `configs/` | Пять входных постановок Торо для CLI и тестов | [Входные параметры](running.md#параметры-toml) |
+| `configs/` | Входы для газа, «креста» и волновой задачи | [Входные параметры](running.md) |
 | `core/` | Геометрия сетки, место хранения величин, поля и время | [Сетка и состояние](grid.md#сетка-и-состояние) |
 | `models/` | Примитивные и консервативные величины, уравнение состояния, физический поток и раскладка полей Эйлера | [Газовая модель](riemann.md#состояние-газа) |
 | `problems/` | Начальные средние по ячейкам для задачи Римана | [Начальные данные](grid.md#начальные-данные) |
@@ -47,21 +58,21 @@ flowchart LR
 | `numerics` | Статическая библиотека. Публичные заголовки подключаются как `numerics/…`. |
 | `euler-app` | Статическая библиотека с `EulerConfig` и `runEuler()`. Линкуется с `numerics`. |
 | `solver-cli` | Исполняемый файл. Внутри вызывает `euler-app`. |
+| `cross-cli` | Исполняемый файл из `apps/cross-cli/`. Использует `numerics` и заголовок `utils/toml.hpp`. |
+| `wave-cli` | Волновое приложение, связанное с `numerics` и `config-reader`. |
 | `config-reader` | Статическая библиотека для волнового TOML. Собирает `toml-processor.cpp` и `math-expression.cpp`. |
 | `toro-plots` | Запуск `riemann-test` с последующей обработкой в Python. Цель появляется при `BUILD_TESTING=ON` и наличии интерпретатора. |
 
-Синтаксис TOML разбирает включённый в репозиторий `utils/toml.hpp`. У газа и волновой задачи разные схемы и разные парсеры.
+Синтаксис TOML разбирает включённый в репозиторий `utils/toml.hpp`. Каждое приложение проверяет собственный набор секций и ключей.
 
 ## Заготовки
 
-Эти заголовки сейчас пусты. Они показывают места расширения в дереве исходников.
+В этих заголовках предусмотрены места для дальнейшего расширения библиотеки.
 
 | Каталог | Файлы |
 | --- | --- |
-| `core/` | `BoundaryCondition.hpp` |
-| `models/` | `Transport.hpp`, `HeatEquation.hpp`, `WaveEquation.hpp` |
-| `methods/` | `CentralDifference.hpp`, `Upwind.hpp` |
-| `integrators/` | `CentralWaveStepper.hpp`, `RungeKutta4.hpp` |
+| `models/` | `HeatEquation.hpp` |
+| `integrators/` | `RungeKutta4.hpp` |
 | `solvers/` | `LinearSolver.hpp` |
 | `parallel/` | `ExecutionMode.hpp`, `ParallelFor.hpp` |
 

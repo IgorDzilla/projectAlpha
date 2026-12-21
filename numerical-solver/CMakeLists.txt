@@ -1,8 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 project(numerical_solver LANGUAGES CXX)
 
-# Численное ядро: не читает TOML и не содержит main(). Его используют оба CLI.
+# Численное ядро: не читает TOML и не содержит main(). Его используют все CLI.
 add_library(numerics STATIC
+  src/diagnostics/CrossMetrics.cpp
+  src/integrators/CrossStepper.cpp
+  src/problems/CrossProblem1D.cpp
   src/diagnostics/DensityMetrics.cpp
   src/problems/RiemannProblem1D.cpp
   src/methods/EulerFaceScheme.cpp
@@ -51,6 +54,14 @@ add_executable(wave-cli
 )
 target_link_libraries(wave-cli PRIVATE config-reader numerics)
 
+add_executable(cross-cli
+  apps/cross-cli/main.cpp
+  apps/cross-cli/CrossConfig.cpp
+  apps/cross-cli/CrossRun.cpp
+)
+target_include_directories(cross-cli PRIVATE "${TOML_INCLUDE_DIR}")
+target_link_libraries(cross-cli PRIVATE numerics)
+
 include(CTest)
 if(BUILD_TESTING)
   # Каждый add_test запускает отдельный процесс. cli-toro-* проходит через
@@ -74,6 +85,10 @@ if(BUILD_TESTING)
       -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/cli-test.cmake")
   endforeach()
 
+  add_executable(cross-test tests/cross-test.cpp)
+  target_link_libraries(cross-test PRIVATE numerics)
+  add_test(NAME cross COMMAND cross-test)
+
   add_executable(core-test tests/core-test.cpp)
   target_link_libraries(core-test PRIVATE numerics)
   add_test(NAME core COMMAND core-test)
@@ -91,6 +106,9 @@ if(BUILD_TESTING)
 
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
+    add_test(NAME cli-cross COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/cross-cli-test.py" $<TARGET_FILE:cross-cli>
+      "${CMAKE_CURRENT_SOURCE_DIR}/../configs/zachet/cross")
     add_test(NAME cli-grid-schemes COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/grid-cli-test.py" $<TARGET_FILE:solver-cli>
       "${CMAKE_CURRENT_SOURCE_DIR}/../configs/sod_fv.toml")
