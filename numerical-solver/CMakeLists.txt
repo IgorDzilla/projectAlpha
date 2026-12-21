@@ -26,6 +26,7 @@ add_library(numerics STATIC
   src/io/WaveCsvResultWriter.cpp
   src/models/EulerEquations.cpp
   src/methods/riemann/ExactEulerRiemannSolver.cpp
+  src/methods/riemann/RoeRiemannSolver.cpp
 )
 target_include_directories(numerics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(numerics PUBLIC cxx_std_17)
@@ -134,6 +135,10 @@ if(BUILD_TESTING)
     TORO_CONFIG_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../configs"
     TORO_OUTPUT_DIR="${CMAKE_CURRENT_BINARY_DIR}/toro-results")
   add_test(NAME riemann COMMAND riemann-test)
+
+  add_executable(roe-test tests/roe-test.cpp)
+  target_link_libraries(roe-test PRIVATE numerics)
+  add_test(NAME roe COMMAND roe-test)
 
   find_package(Python3 COMPONENTS Interpreter QUIET)
   if(Python3_Interpreter_FOUND)
