@@ -1,0 +1,589 @@
+% !TeX program = xelatex
+% Сборка из этой папки: latexmk -xelatex presentation.tex
+% Материалы: ../../lectures/sem1/s1-18.html и s1-19.html
+\documentclass[aspectratio=169,11pt]{beamer}
+% Математический шрифт Euler-Math из TeX Live.
+\usepackage[no-math]{fontspec}
+\usepackage{amsmath,tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\usepackage{unicode-math}
+\setmathfont{Euler-Math.otf}[math-style=upright]
+\setoperatorfont{\symup}
+\usefonttheme{professionalfonts}
+% В строках и на схемах увеличиваем только математику, включая индексы.
+\DeclareMathSizes{10.95}{13.2}{9.8}{7.3}
+% Отдельные формулы \[ ... \] набираем крупнее, с запасом для строк матриц.
+\DeclareMathSizes{14.4}{14.4}{10.5}{8}
+\AddToHook{env/equation*/begin}{\Large}
+% Если XeTeX не видит системный шрифт, передайте путь через KiberPath.
+\providecommand{\KiberPath}{\string~/Library/Fonts/}
+\IfFontExistsTF{Kibernetyk Mono}{
+  \setsansfont{Kibernetyk Mono}
+}{
+  \setsansfont{KibernetykMono}[Path=\KiberPath,Extension=.ttf,
+    UprightFont=*-Regular,BoldFont=*-Bold]
+}
+% Визуальный ориентир: https://pavlokilko.github.io/KibernetykMono/#download
+\definecolor{ink}{HTML}{000000}
+\definecolor{paper}{HTML}{FCF7EB}
+\definecolor{signal}{HTML}{E2393E}
+\definecolor{orangeK}{HTML}{F8841E}
+\definecolor{yellowK}{HTML}{FEC029}
+\definecolor{greenK}{HTML}{5AB73F}
+\definecolor{blueK}{HTML}{0096D5}
+\definecolor{screen}{HTML}{181818}
+% Для формул на светлой бумаге используем более тёмные оттенки.
+\definecolor{sea}{HTML}{07577E}
+\definecolor{rust}{HTML}{B22227}
+\definecolor{quiet}{HTML}{5C5A54}
+\colorlet{letter}{ink}
+\setbeamercolor{normal text}{fg=ink,bg=paper}
+\setbeamercolor{structure}{fg=ink}
+\setbeamercolor{frametitle}{fg=letter}
+\setbeamerfont{frametitle}{size=\fontsize{16}{18},series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamersize{text margin left=8mm,text margin right=8mm}
+\setbeamertemplate{frametitle}{\vspace{4mm}\insertframetitle\par}
+\newcommand{\folio}{[\ifnum\value{framenumber}<10 0\fi\insertframenumber/\inserttotalframenumber]}
+% Пять полос ведут к пяти разделам. Текущий раздел отмечен высотой полосы.
+\newcommand{\stripe}[2]{\hyperlink{part#1}{\textcolor{#2}{%
+  \setlength{\XeTeXLinkMargin}{0pt}%
+  \XeTeXLinkBox{\rule{4mm}{\ifnum\value{section}=#1 3.2mm\else 2mm\fi}}}}}
+\newcommand{\tape}{\stripe{1}{signal}\stripe{2}{orangeK}\stripe{3}{yellowK}%
+  \stripe{4}{greenK}\stripe{5}{blueK}}
+\setbeamertemplate{footline}{%
+  \hbox to \paperwidth{\hskip8mm\color{letter}\footnotesize
+    \hyperlink{start}{\bfseries\folio}\hskip4mm\insertsectionhead
+    \hfil\tape\hskip8mm}\vskip3mm}
+\newcommand{\key}[1]{{\color{sea}\bfseries #1}}
+\newcommand{\inversepage}{%
+  \setbeamercolor{background canvas}{bg=screen}%
+  \colorlet{letter}{paper}\colorlet{sea}{yellowK}%
+  \colorlet{rust}{orangeK}\colorlet{quiet}{paper!60!screen}%
+  \color{paper}}
+\newcommand{\Q}{\symbfup Q}
+\newcommand{\F}{\symbfup F}
+\newcommand{\A}{\widetilde A}
+\newcommand{\U}{\tilde u}
+\newcommand{\HH}{\tilde H}
+\newcommand{\sound}{\tilde a}
+\newcommand{\lam}{\tilde\lambda}
+\newcommand{\amp}{\tilde\alpha}
+\newcommand{\rr}{\tilde{\symbfup r}}
+\newcommand{\Z}{\symbfup z}
+\newcommand{\gap}{\par\vspace{3.5mm}}
+\title{Метод Роу}
+\subtitle{Приближённое решение задачи Римана для уравнений Эйлера}
+\author{} % Впишите имя докладчика
+\date{}
+\begin{document}
+\begin{frame}[plain,label=start]
+\begin{tikzpicture}[remember picture,overlay]
+\begin{scope}[shift={(current page.north west)},x=1mm,y=-1mm,
+              every node/.style={inner sep=0pt,anchor=base west}]
+\node[font=\large\bfseries] at (8,10) {[§17]};
+\node[anchor=base east,font=\small] at (152,10) {Газовая динамика};
+\node[font=\fontsize{68}{70}\selectfont] at (7,34) {Метод};
+\node[font=\fontsize{68}{70}\selectfont] at (7,59) {Роу};
+\foreach \c [count=\i from 0] in {signal,orangeK,yellowK,greenK,blueK}{
+  \fill[\c] ({65+17.4*\i},41.5) rectangle ++(17.4,17.5);
+}
+\node[font=\large] at (8,75) {Приближённое решение задачи Римана};
+\node[font=\large] at (8,82) {для уравнений Эйлера};
+\node[anchor=base east,font=\small] at (152,82) {\insertauthor};
+\end{scope}
+\end{tikzpicture}
+\end{frame}
+
+\section{Задача Римана}
+% §16.1, §16.3
+\begin{frame}[label=part1]{Поток через границу ячеек}
+В методе конечных объёмов масса, импульс и энергия переходят между ячейками через общую грань.
+\[
+ \Q_i^{n+1}=\Q_i^n-\frac{\Delta t}{\Delta x}
+ \bigl(\widehat{\F}_{i+1/2}-\widehat{\F}_{i-1/2}\bigr).
+\]
+\key{Задача решателя} состоит в том, чтобы по состояниям $\Q_L$ и $\Q_R$ найти один поток для обеих ячеек.
+\gap
+Метод Роу заменяет нелинейную задачу на грани линейной. Скорости волн зависят от обоих состояний.
+\end{frame}
+
+\begin{frame}{Уравнения Эйлера для идеального газа}
+\[
+ \partial_t\Q+\partial_x\F(\Q)=0,\qquad
+ \Q(x,0)=\begin{cases}\Q_L,&x<0,\\ \Q_R,&x>0.\end{cases}
+\]
+\[
+ \Q=\begin{pmatrix}\rho\\\rho u\\\rho E\end{pmatrix},\qquad
+ \F=\begin{pmatrix}\rho u\\\rho u^2+p\\\rho uH\end{pmatrix},\qquad
+ \begin{aligned}
+ E&=\frac{p}{(\gamma-1)\rho}+\frac{u^2}{2},\\
+ H&=E+\frac p\rho .
+ \end{aligned}
+\]
+$\rho$, $u$, $p$ обозначают плотность, скорость и давление.\\
+$E$ и $H$ задают энергию и энтальпию на единицу массы.
+\par\smallskip
+Далее $\Delta q=q_R-q_L$, а $\gamma>1$ считаем постоянной.
+\end{frame}
+
+% §17.1
+\begin{frame}{Хорда задаёт скорость волны}
+\begin{columns}[onlytextwidth,c]
+\column{.45\linewidth}
+\begin{tikzpicture}[x=1.05cm,y=1cm,>=stealth]
+\draw[->](-.25,0)--(5,0) node[below]{$q$};
+\draw[->](0,-.2)--(0,4.2) node[left]{$f$};
+\draw[sea,very thick,domain=0:4.6,samples=60] plot(\x,{.17*\x*\x+.23});
+\draw[rust,very thick](1,.4)--(4,2.95) node[midway,above,sloped]{\small хорда};
+\foreach \x/\y/\s in {1/.4/L,4/2.95/R}{
+\draw[densely dashed,quiet](\x,\y)--(\x,0) node[below]{$q_\s$};
+\fill[ink](\x,\y) circle(2pt);}
+\node[sea] at (3.35,1.15) {$f(q)$};
+\end{tikzpicture}
+\column{.51\linewidth}
+Для скалярного закона сохранения $q_t+f(q)_x=0$ наклон хорды равен
+\[
+ \color{rust}s=\frac{f(q_R)-f(q_L)}{q_R-q_L}.
+\]
+Линейное уравнение $q_t+s q_x=0$ переносит скачок со скоростью $s$ и точно воспроизводит разность потоков $\Delta f=s\,\Delta q$.
+\end{columns}
+\end{frame}
+
+\section{Линеаризация}
+% §17.2
+{
+\inversepage
+\begin{frame}[label=part2]{Три условия на матрицу Роу}
+На каждой грани фиксируем матрицу $\A(\Q_L,\Q_R)$ и решаем систему $\Q_t+\A\,\Q_x=0$.
+\gap
+\key{Точное равенство для скачка потока}
+\[
+ \color{sea}\A\,\Delta\Q=\Delta\F.
+\]
+\key{Согласованность.} При совпадении состояний получаем якобиан исходного потока $\A(\Q,\Q)=\partial\F/\partial\Q$.
+\gap
+\key{Гиперболичность.} Вещественные собственные значения задают скорости волн, а собственные векторы образуют базис.
+\end{frame}
+}
+
+% §17.3
+\begin{frame}{Вектор-параметр Роу}
+В переменных $\Z=\sqrt{\rho}\,(1,u,H)^{\symup T}$ компоненты $\Q$ и $\F$ становятся квадратичными функциями.
+\[
+ \rho=z_1^2,\quad \rho u=z_1z_2,\quad \rho uH=z_2z_3,\quad
+ p=\frac{\gamma-1}{\gamma}\left(z_1z_3-\frac{z_2^2}{2}\right).
+\]
+Для произведения верно точное равенство
+\[
+ \color{sea}\Delta(bc)=\bar b\,\Delta c+\bar c\,\Delta b,\qquad
+ \bar b=\tfrac12(b_L+b_R).
+\]
+Поэтому производные в средней точке $\bar{\Z}$ дают точные приращения даже при конечном скачке.
+\end{frame}
+
+\begin{frame}{Как получить матрицу Роу}
+В точке $\bar{\Z}=(\Z_L+\Z_R)/2$ определим два якобиана
+\[
+ B=\frac{\partial\Q}{\partial\Z}(\bar{\Z}),\qquad
+ C=\frac{\partial\F}{\partial\Z}(\bar{\Z}).
+\]
+Квадратичность даёт $\Delta\Q=B\,\Delta\Z$ и $\Delta\F=C\,\Delta\Z$.
+Поскольку $\det B=2\bar z_1^3/\gamma>0$, исключаем $\Delta\Z$.
+\[
+ \Delta\F=CB^{-1}\Delta\Q,\qquad \color{sea}\A=CB^{-1}.
+\]
+По правилу цепочки это якобиан потока в состоянии, которое соответствует $\bar{\Z}$.
+\end{frame}
+
+% §17.4
+\begin{frame}{Средние Роу}
+Из отношений $\bar z_2/\bar z_1$ и $\bar z_3/\bar z_1$ получаем скорость и полную удельную энтальпию с весами $\sqrt{\rho}$.
+\[
+ \color{sea}\U=\frac{\sqrt{\rho_L}u_L+\sqrt{\rho_R}u_R}
+ {\sqrt{\rho_L}+\sqrt{\rho_R}},\qquad
+ \HH=\frac{\sqrt{\rho_L}H_L+\sqrt{\rho_R}H_R}
+ {\sqrt{\rho_L}+\sqrt{\rho_R}}.
+\]
+Эти величины определяют скорость звука в линейной задаче
+\[
+ \sound^2=(\gamma-1)\left(\HH-\frac{\U^2}{2}\right).
+\]
+Для амплитуд волн понадобится также $\tilde\rho=\sqrt{\rho_L\rho_R}$.
+\end{frame}
+
+\section{Волны и поток}
+% §17.5
+\begin{frame}[label=part3]{Три волны линейной задачи}
+\begin{columns}[onlytextwidth,c]
+\column{.51\linewidth}
+\begin{tikzpicture}[x=.94cm,y=1cm,>=stealth]
+\draw[->](-3.1,0)--(3.85,0)node[right]{$x$};
+\draw[->,quiet,dashed](0,-.25)--(0,4.3)node[above]{$t$};
+\foreach \x/\k/\col in {-2.25/1/sea,.65/2/rust,3.55/3/sea}{
+\draw[very thick,\col](0,0)--(\x,3.9)node[above]{$\lam_\k$};}
+\node at (-2.28,1.55){$\Q_L$};
+\node at (-.85,2.8){$\Q_L^*$};
+\node at (1.45,2.8){$\Q_R^*$};
+\node at (2.9,1.55){$\Q_R$};
+\end{tikzpicture}
+\column{.46\linewidth}
+\key{Акустические волны}
+\[
+ \lam_1=\U-\sound,\quad\lam_3=\U+\sound.
+\]
+Они переносят изменения давления и скорости.
+\gap
+{\color{rust}\bfseries Контактный разрыв}
+\[
+ \lam_2=\U.
+\]
+На контакте меняется плотность при постоянных $u$ и $p$.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Разложение скачка по волнам}
+Собственные векторы $\A$ задают направления скачков.
+\[
+ \rr_{1,3}=\begin{pmatrix}1\\\U\mp\sound\\\HH\mp\U\sound\end{pmatrix},
+ \qquad
+ \rr_2=\begin{pmatrix}1\\\U\\\U^2/2\end{pmatrix}.
+\]
+Верхний знак берём для волны 1, нижний для волны 3.
+\[
+ \color{sea}\Delta\Q=\sum_{k=1}^3\amp_k\rr_k,\qquad
+ \Delta\F=\sum_{k=1}^3\lam_k\amp_k\rr_k.
+\]
+Для $\Delta\F$ используем условие Роу и $\A\rr_k=\lam_k\rr_k$.
+\end{frame}
+
+\begin{frame}{Амплитуды волн}
+Из баланса импульса и энергии получаем разность и сумму амплитуд акустических волн.
+\[
+ \amp_3-\amp_1=\frac{\tilde\rho\,\Delta u}{\sound},\qquad
+ \amp_1+\amp_3=\frac{\Delta p}{\sound^2}.
+\]
+Остаток скачка плотности переносит контакт.
+\[
+ \color{sea}\amp_{1,3}=\frac{\Delta p\mp\tilde\rho\,\sound\,\Delta u}{2\sound^2},
+ \qquad \color{rust}\amp_2=\Delta\rho-\frac{\Delta p}{\sound^2}.
+\]
+При $\Delta p=\Delta u=0$ обе акустические амплитуды равны нулю. Весь скачок $\Delta\rho$ движется со скоростью газа.
+\end{frame}
+
+% §17.6
+{
+\inversepage
+\begin{frame}{Поток Роу на грани}
+До грани $x/t=0$ слева пересекаем волны с отрицательной скоростью, справа с положительной.
+\[
+ \widehat{\F}=\F_L+\sum_{\lam_k<0}\lam_k\amp_k\rr_k
+ =\F_R-\sum_{\lam_k>0}\lam_k\amp_k\rr_k.
+\]
+Усреднение двух записей даёт симметричную формулу
+\[
+ \widehat{\F}_{\symup{Roe}}=
+ \frac{\F_L+\F_R}{2}
+ \color{sea}-\frac12\sum_{k=1}^3|\lam_k|\,\amp_k\rr_k.
+\]
+\key{Численная вязкость} зависит от скорости волны и равна нулю для неподвижного контакта.
+\end{frame}
+}
+
+% §17.8
+\begin{frame}{Одиночный разрыв}
+Из условия Ранкина–Гюгонио и свойства Роу следует
+\[
+ \Delta\F=s\,\Delta\Q=\A\,\Delta\Q.
+\]
+Скачок $\Delta\Q$ задаёт одну волну со скоростью $s$.
+\[
+ \color{sea}\widehat{\F}_{\symup{Roe}}=
+ \begin{cases}\F_L,&s>0,\\ \F_R,&s<0,\\ \F_L=\F_R,&s=0.\end{cases}
+\]
+Поток через ударный фронт или контакт точен. Усреднение может размыть движущийся разрыв.
+\end{frame}
+
+\section{Ограничения метода}
+% §17.9
+\begin{frame}[label=part4]{Нефизический скачок разрежения}
+В трансзвуковой волне разрежения скорость $u-a$ или $u+a$ меняет знак. Характеристики расходятся по обе стороны от грани.
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,>=stealth]
+\foreach \x/\titletext in {0/Веер разрежения,7/Одна волна Роу}{
+\begin{scope}[xshift=\x cm]
+\draw[->](-2.6,0)--(2.6,0)node[right]{$x$};
+\draw[->,quiet,dashed](0,0)--(0,2.1)node[above]{$t$};
+\node[below] at (0,-.1){\small\titletext};
+\end{scope}}
+\foreach \x in {-2,-1.4,-.8,-.2,.4,1,1.6,2.2}
+\draw[sea,thick](0,0)--(\x,1.95);
+\draw[rust,very thick](7,0)--(7.65,1.95)node[right]{$\lam_k$};
+\end{tikzpicture}
+\end{center}
+Одна скорость не описывает весь веер. При $\lam_k\approx0$ вязкость мала, и схема может сохранять скачок, который нарушает энтропийное условие.
+\end{frame}
+
+{
+\inversepage
+\begin{frame}{Энтропийная поправка}
+Для акустических волн $k=1,3$ заменяем $|\lam_k|$ в потоке на сглаженную функцию.
+\begin{columns}[onlytextwidth,c]
+\column{.41\linewidth}
+\begin{tikzpicture}[x=1.28cm,y=1.3cm,>=stealth]
+\draw[->](-1.85,0)--(1.95,0)node[right]{$s$};
+\draw[->](0,-.1)--(0,1.95)node[above]{$\phi(s)$};
+\draw[quiet,dashed](-1,0)node[below]{$-\delta$}--(-1,1) (1,0)node[below]{$\delta$}--(1,1);
+\draw[rust,thick,dashed](-1,1)--(0,0)--(1,1);
+\draw[sea,very thick](-1.7,1.7)--(-1,1) plot[domain=-1:1,samples=45](\x,{.5*(1+\x*\x)})--(1.7,1.7);
+\node[below] at (0,0){$0$};
+\end{tikzpicture}
+\column{.57\linewidth}
+\[
+ \phi(s)=\begin{cases}
+ (s^2+\delta^2)/(2\delta),&|s|<\delta,\\[3pt]
+ |s|,&|s|\ge\delta .
+ \end{cases}
+\]
+При $\delta>0$ вязкость в звуковой точке возрастает до $\phi(0)=\delta/2$. Контактную волну оставляем без поправки.
+\end{columns}
+\gap
+Если $\lambda_{k,R}>\lambda_{k,L}$, берём
+$\delta=\max(0,\lam_k-\lambda_{k,L},\lambda_{k,R}-\lam_k)$.
+В остальных случаях $\delta=0$.
+\end{frame}
+}
+
+% §17.10
+\begin{frame}{Сильное разрежение и плотность}
+При симметричном разлёте газа $\rho_L=\rho_R=\rho$, $p_L=p_R$ и $\Delta u>0$. За первой волной плотность равна
+\[
+ \rho_L^*=\rho+\amp_1
+ =\rho\left(1-\frac{\Delta u}{2\sound}\right).
+\]
+При $\Delta u>2\sound$ линейная модель даёт
+{\color{rust}\bfseries отрицательную плотность}. Энтропийная поправка меняет вязкость в потоке, но сохраняет амплитуды волн.
+\gap
+\key{Возможная защита.} На проблемной грани можно перейти к потоку HLL с подходящими оценками скоростей. В тестах ниже Роу работает без такого переключения.
+\end{frame}
+
+\section{Алгоритм и тесты}
+\newcommand{\stepnumber}[1]{%
+  \makebox[14mm][l]{\color{rust}\bfseries [0#1]}\hangindent=14mm\relax}
+% §17.11. В текущей реализации нет переключения на HLL.
+\begin{frame}[label=part5]{Алгоритм на одной грани}
+\stepnumber{1}\key{Исходные данные.} По $(\rho,u,p)_L$ и $(\rho,u,p)_R$ находим полные энтальпии и потоки.
+\gap
+\stepnumber{2}\key{Линеаризация.} Определяем $\U$, $\HH$, $\sound$ и $\tilde\rho$. Строим собственные векторы и находим амплитуды волн.
+\gap
+\stepnumber{3}\key{Энтропийная поправка.} Для акустических волн заменяем $|\lam_k|$ на $\phi(\lam_k)$. Для контакта сохраняем $|\U|$.
+\gap
+\stepnumber{4}\key{Поток Роу.} Из полусуммы потоков вычитаем численную вязкость. В балансе соседних ячеек поток имеет противоположные знаки.
+\end{frame}
+
+% Локальные тесты и сеточная серия: см. README.md в папке презентации.
+% numerical-solver/tests/roe-test.cpp, gamma=1.4, entropyFix=true.
+\begin{frame}{Проверка потока на одной грани}
+В задаче Сода при $\gamma=1{,}4$ задаём $(\rho,u,p)$ слева и справа
+\[
+ W_L=(1,0,1),\qquad W_R=(0{,}125,0,0{,}1).
+\]
+Потоки массы, импульса и энергии совпали с данными §17.7 с допуском $6\cdot10^{-5}$ на компоненту.
+\[
+ \color{sea}\widehat{\F}_{\symup{Roe}}\approx
+ (0{,}39066,\;0{,}55000,\;1{,}29588)^{\symup T}.
+\]
+\key{Тест Роу пройден.} Для одиночной ударной волны и контактного разрыва проверили как неподвижный фронт, так и движение в обе стороны.
+\end{frame}
+
+% Трансзвуковое разрежение из roe-test.cpp. В звуковой точке u=a,
+% эталонный поток массы находим из инварианта u+2a/(gamma-1).
+% W_L=(1,.9,1), rho_R=.5, p_R=.5^gamma, u_R=u_L+2(a_L-a_R)/(gamma-1).
+{
+\inversepage
+\begin{frame}{Трансзвуковое разрежение}
+Внутри веера скорость $u-a$ меняет знак от $-0{,}283$ до $+0{,}636$. Сравним поток массы на неподвижной грани.
+\gap
+\begin{center}
+\renewcommand{\arraystretch}{1.35}
+\begin{tabular*}{.96\linewidth}{@{\extracolsep{\fill}}lrr@{}}
+\bfseries Решатель & \bfseries Поток массы & \bfseries Абс. ошибка\\
+\hline
+Роу без поправки & $0{,}90000$ & $0{,}02679$\\
+\key{Роу с поправкой} & $\color{sea}0{,}94810$ & $\color{sea}0{,}02131$\\
+Точный & $0{,}92679$ & \textemdash
+\end{tabular*}
+\end{center}
+\gap
+В этом тесте поправка уменьшила абсолютную ошибку потока массы примерно на \key{20\,\%}.
+\end{frame}
+}
+
+% Все сеточные результаты используют зачётную нумерацию из zachet_table.py.
+% В data/errors.csv находятся исходные значения для таблиц и расчёта порядка.
+\begin{frame}{Шесть задач для проверки на сетке}
+На отрезке $[0,1]$ задаём начальный разрыв в точке $x_0$. Сравниваем плотность в момент $t$.
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular*}{.98\linewidth}{@{\extracolsep{\fill}}llrr@{}}
+Задача & Особенность решения & $x_0$ & $t$\\[2pt]
+\hline
+Сод & Газ изначально покоится & $0{,}5$ & $0{,}2$\\
+Торо-1 & Трансзвуковой веер & $0{,}3$ & $0{,}2$\\
+Торо-2 & Два веера разрежения & $0{,}5$ & $0{,}15$\\
+Торо-3 & Сильная ударная волна & $0{,}5$ & $0{,}012$\\
+Торо-4 & Две ударные волны & $0{,}4$ & $0{,}035$\\
+Торо-5 & Почти неподвижный контакт & $0{,}8$ & $0{,}012$
+\end{tabular*}
+\end{center}
+\key{Сод и Торо-1.} При одинаковых начальных $\rho$ и $p$ скорость слева равна $0$ у Сода и $0{,}75$ у Торо-1.
+\end{frame}
+
+\begin{frame}{Ошибки плотности на сетке}
+Схема Годунова, $N=100$, $\symup{CFL}=0{,}9$, $\gamma=1{,}4$.
+\[
+ L_1=\Delta x\sum_{i=1}^{N}|\rho_i-\bar\rho_i^{\,\symup{exact}}|,\qquad \bar\rho_i^{\,\symup{exact}}=\frac1{\Delta x}\int_{I_i}\rho(x,t)\,dx.
+\]
+\centering
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular*}{.98\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+Задача & Точный поток & \key{Роу} & Без поправки & HLLC\\[2pt]
+\hline
+Сод    & $0{,}01303$ & $\color{sea}0{,}01319$ & $0{,}01319$ & $0{,}01388$\\
+Торо-1 & $0{,}01212$ & $\color{sea}0{,}01210$ & $0{,}01307$ & $0{,}01258$\\
+Торо-2 & $0{,}01644$ & \textcolor{rust}{отказ} & \textcolor{rust}{отказ} & $0{,}01575$\\
+Торо-3 & $0{,}19079$ & $\color{sea}0{,}19116$ & $0{,}19116$ & $0{,}19081$\\
+Торо-4 & $0{,}78622$ & $\color{sea}0{,}78534$ & $0{,}78534$ & $0{,}78459$\\
+Торо-5 & $0{,}03497$ & $\color{sea}0{,}06088$ & $0{,}06088$ & $0{,}03777$
+\end{tabular*}
+\end{frame}
+
+\pgfplotsset{densityplot/.style={
+  width=9.4cm,height=5.7cm,axis lines=left,axis line style={quiet},
+  tick align=outside,tick style={quiet},tick label style={font=\small},
+  ymajorgrids,grid style={ink!14!paper},major tick length=2pt,
+  xlabel={$x$},ylabel={$\rho$},ylabel style={rotate=-90},
+  xlabel style={at={(axis description cs:1.04,0)},anchor=west},
+  ylabel style={at={(axis description cs:0,1.04)},anchor=south},
+  /pgf/number format/use comma,scaled ticks=false,
+  every axis plot/.append style={no marks,line join=round},
+  table/col sep=comma,
+}}
+\newcommand{\linekey}[2]{\tikz[baseline=-.5ex]\draw[#1,line width=1.4pt](0,0)--(.65,0);\,#2\par}
+
+\begin{frame}{Сод. Профиль плотности}
+\begin{columns}[onlytextwidth,c]
+\column{.665\linewidth}
+\begin{tikzpicture}
+\begin{axis}[densityplot,xmin=0,xmax=1,ymin=0,ymax=1.08,
+ xtick={0,.2,.4,.6,.8,1},ytick={.2,.4,.6,.8,1}]
+\addplot[ink,line width=.9pt] table[x=x,y=rho]{data/sod-ref.csv};
+\addplot[sea,line width=1.25pt,dashed] table[x=x,y=roe]{data/sod.csv};
+\end{axis}
+\end{tikzpicture}
+\column{.33\linewidth}
+\small
+\linekey{ink}{Точное решение}
+\linekey{sea,dashed}{Роу}
+\gap
+$N=200$, $t=0{,}2$.
+\gap
+Роу передаёт положение ударного фронта. Контакт около $x=0{,}69$ размыт сильнее самого фронта.
+\gap
+\key{Ошибка плотности}\\[1mm]
+$L_1=0{,}00887$.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Торо-1. Разрежение у звуковой точки}
+\begin{columns}[onlytextwidth,c]
+\column{.665\linewidth}
+\begin{tikzpicture}
+\begin{axis}[densityplot,xmin=.24,xmax=.36,ymin=.56,ymax=.94,
+ xtick={.24,.27,.30,.33,.36},ytick={.6,.7,.8,.9},
+ restrict x to domain=.235:.365,unbounded coords=discard,filter discard warning=false]
+\addplot[ink,line width=.95pt] table[x=x,y=rho]{data/toro1-ref.csv};
+\addplot[rust,dashed,line width=1.25pt] table[x=x,y=roe_nofix]{data/toro1.csv};
+\addplot[sea,line width=1.3pt] table[x=x,y=roe]{data/toro1.csv};
+\end{axis}
+\end{tikzpicture}
+\column{.33\linewidth}
+\small
+\linekey{ink}{Точное решение}
+\linekey{sea}{С поправкой}
+\linekey{rust,dashed}{Без поправки}
+\gap
+$N=200$, $t=0{,}2$.
+\gap
+У $x=0{,}3$ перепад плотности между двумя соседними ячейками снизился с $0{,}123$ до $0{,}043$.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Сходимость при сгущении сетки}
+При $t=0{,}2$ и $\symup{CFL}=0{,}9$ оцениваем порядок по ошибкам плотности на крайних сетках $\bar p=\tfrac14\log_2(L_1(50)/L_1(800))$.
+\begin{center}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular*}{.97\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+$N$ & Сод & \key{Торо-1, Роу} & Торо-1 без поправки\\[2pt]
+\hline
+$50$  & $0{,}01871$ & $0{,}01586$ & $0{,}01660$\\
+$100$ & $0{,}01319$ & $0{,}01210$ & $0{,}01307$\\
+$200$ & $0{,}00887$ & $0{,}00794$ & $0{,}00907$\\
+$400$ & $0{,}00565$ & $0{,}00558$ & $0{,}00680$\\
+$800$ & $0{,}00356$ & $0{,}00370$ & $0{,}00500$\\
+\hline
+$\bar p$ & $0{,}60$ & $\color{sea}0{,}52$ & $0{,}43$
+\end{tabular*}
+\end{center}
+На Торо-1 поправка снижает ошибку на всех пяти сетках. На Соде оба варианта дают одинаковую ошибку.
+\end{frame}
+
+\begin{frame}{Торо-5. Почти неподвижный контакт}
+\begin{columns}[onlytextwidth,c]
+\column{.665\linewidth}
+\begin{tikzpicture}
+\begin{axis}[densityplot,xmin=.75,xmax=.89,ymin=0,ymax=6.55,
+ xtick={.76,.8,.84,.88},ytick={0,2,4,6},
+ restrict x to domain=.735:.905,unbounded coords=discard,filter discard warning=false]
+\addplot[ink,line width=.95pt] table[x=x,y=rho]{data/toro5-ref.csv};
+\addplot[rust,dashed,line width=1.25pt] table[x=x,y=exact]{data/toro5.csv};
+\addplot[sea,line width=1.3pt] table[x=x,y=roe]{data/toro5.csv};
+\end{axis}
+\end{tikzpicture}
+\column{.33\linewidth}
+\small
+\linekey{ink}{Точное решение}
+\linekey{sea}{Поток Роу}
+\linekey{rust,dashed}{Точный поток}
+\gap
+$N=100$, $t=0{,}012$.
+\gap
+Роу сильнее размывает контакт у $x=0{,}8$. Здесь он соседствует с ударной волной у $x=0{,}847$.
+\end{columns}
+\end{frame}
+
+% Числа пробного шага независимо проверяет toro2TrialStep в roe-test.cpp.
+\begin{frame}{Торо-2. Почему расчёт остановился}
+Газ разлетается при $\rho=1$, $p=0{,}4$, $u_L=-2$ и $u_R=2$.
+\gap
+\key{Между волнами.} Линеаризация даёт отрицательную плотность, хотя в точном решении $\rho_L^*\approx0{,}02185$.
+\[
+ \rho^*_{L,\symup{Roe}}=1-\frac{4}{2\sqrt{1{,}36}}\approx\color{rust}-0{,}7150.
+\]
+\key{В ячейке 49.} При $N=100$ и $\symup{CFL}=0{,}9$ первый шаг Роу с поправкой даёт плотность $0{,}3451$ и давление $\color{rust}-0{,}2985$. Решатель отклоняет шаг.
+\gap
+Оба варианта Роу остановились при $t=0$. Точный поток и HLLC позволили дойти до $t=0{,}15$.
+\end{frame}
+
+\begin{frame}{Что показали испытания Роу}
+\stepnumber{1}\key{Одиночный разрыв.} Роу точно передаёт поток через ударный фронт и контакт. На сетке движущийся контакт постепенно размывается.
+\gap
+\stepnumber{2}\key{Энтропийная поправка.} На Торо-1 при $N=800$ ошибка плотности снизилась на $26\,\%$. На Соде она не изменилась.
+\gap
+\stepnumber{3}\key{Близкие разрывы.} На Торо-5 при $N=100$ ошибка Роу на $74\,\%$ выше, чем у схемы с точным потоком.
+\gap
+\textbf{При сильном разрежении} нужна проверка плотности и давления. На Торо-2 оба варианта Роу отклонили первый шаг, а HLLC завершил расчёт.
+\end{frame}
+\end{document}

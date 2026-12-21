@@ -174,6 +174,10 @@ if(BUILD_TESTING)
     add_test(NAME cli-cross COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/cross-cli-test.py" $<TARGET_FILE:cross-cli>
       "${CMAKE_CURRENT_SOURCE_DIR}/../configs/zachet/cross")
+    if(Python3_VERSION VERSION_GREATER_EQUAL "3.11")
+      add_test(NAME roe-grid COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/roe-grid-test.py" $<TARGET_FILE:solver-cli>)
+    endif()
     add_test(NAME cli-grid-schemes COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/grid-cli-test.py" $<TARGET_FILE:solver-cli>
       "${CMAKE_CURRENT_SOURCE_DIR}/../configs/sod_fv.toml")
