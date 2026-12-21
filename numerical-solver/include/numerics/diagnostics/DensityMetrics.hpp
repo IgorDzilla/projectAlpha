@@ -12,6 +12,7 @@ struct DensityMetrics {
   double epsilonN;
   double tvNumerical;
   double tvExact;
+  double linf;
   double tvPlus() const { return tvNumerical - tvExact; }
 };
 

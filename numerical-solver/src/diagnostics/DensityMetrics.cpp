@@ -74,7 +74,9 @@ DensityMetrics compareDensity(const Field<double,1>& numerical, const Field<doub
   for (std::size_t i=0; i<numerical.size(); ++i) {
     if (!std::isfinite(numerical[i]) || !std::isfinite(reference[i]))
       throw std::invalid_argument("Non-finite density in comparison");
-    result.epsilonN += std::abs(numerical[i] - reference[i]) / numerical.size();
+    const double error = std::abs(numerical[i] - reference[i]);
+    result.epsilonN += error / numerical.size();
+    result.linf = std::max(result.linf, error);
     if (i > 0) {
       result.tvNumerical += std::abs(numerical[i] - numerical[i-1]);
       result.tvExact += std::abs(reference[i] - reference[i-1]);

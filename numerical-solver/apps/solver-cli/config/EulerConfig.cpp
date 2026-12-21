@@ -3,14 +3,49 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <set>
 #include <stdexcept>
 #include <string_view>
 
 namespace {
+// Начальные состояния по зачётной нумерации. Время и сетку задаёт TOML.
+struct RiemannPreset {
+  std::string_view name;
+  double x0;
+  EulerPrimitiveState left, right;
+};
+constexpr RiemannPreset presets[] = {
+  {"sod",   .5, {1, 0, 1},                   {.125, 0, .1}},
+  {"toro1", .3, {1, .75, 1},                 {.125, 0, .1}},
+  {"toro2", .5, {1, -2, .4},                 {1, 2, .4}},
+  {"toro3", .5, {1, 0, 1000},                {1, 0, .01}},
+  {"toro4", .4, {5.99924, 19.5975, 460.894}, {5.99242, -6.19633, 46.095}},
+  {"toro5", .8, {1, -19.59745, 1000},        {1, -19.59745, .01}},
+};
+
+struct ConfigError : std::invalid_argument {
+  std::string key;
+  ConfigError(const std::string& path, const std::string& message)
+      : std::invalid_argument(path + ": " + message), key(path) {}
+};
+
+// Для отсутствующего ключа указываем строку ближайшей существующей секции.
+std::size_t sourceLine(const toml::table& root, std::string path) {
+  if (path.compare(0, 5, "root.") == 0) path.erase(0, 5);
+  while (!path.empty()) {
+    if (const auto* node = root.at_path(path).node())
+      return node->source().begin.line;
+    const auto dot = path.rfind('.');
+    if (dot == std::string::npos) break;
+    path.resize(dot);
+  }
+  return 1;
+}
+
 [[noreturn]] void fail(const std::string& path, const std::string& message) {
-  throw std::invalid_argument(path + ": " + message);
+  throw ConfigError(path, message);
 }
 void keys(const toml::table& table, const std::string& path,
           std::initializer_list<std::string_view> allowed) {
@@ -20,14 +55,14 @@ void keys(const toml::table& table, const std::string& path,
       fail(path + "." + std::string(key.str()), "unknown or inapplicable field");
   }
 }
-const toml::node& required(const toml::table& t, std::string_view key, const std::string& path) {
+const toml::node& required(const toml::table& t, std::string_view key, std::string_view path) {
   const auto* node = t.get(key);
-  if (!node) fail(path + "." + std::string(key), "required field missing");
+  if (!node) fail(std::string(path) + "." + std::string(key), "required field missing");
   return *node;
 }
-const toml::table& table(const toml::table& t, std::string_view key, const std::string& path) {
+const toml::table& table(const toml::table& t, std::string_view key, std::string_view path) {
   const auto* value = required(t, key, path).as_table();
-  if (!value) fail(path + "." + std::string(key), "expected table");
+  if (!value) fail(std::string(path) + "." + std::string(key), "expected table");
   return *value;
 }
 std::string string(const toml::node& n, const std::string& path) {
@@ -71,13 +106,15 @@ std::pair<double,double> interval(const toml::table& t, std::string_view key, bo
 EulerPrimitiveState primitive(const toml::table& t, const std::string& path, const EulerEquations& gas) {
   keys(t, path, {"density", "velocity", "pressure"});
   EulerPrimitiveState w{number(t,"density",path), number(t,"velocity",path), number(t,"pressure",path)};
+  if (w.density <= 0) fail(path+".density","must be positive");
+  if (w.pressure <= 0) fail(path+".pressure","must be positive");
   try { gas.toConservative(w); gas.soundSpeed(w); }
   catch (const std::exception& e) { fail(path,e.what()); }
   return w;
 }
 }
 
-EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::path& baseDirectory) {
+EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::path& baseDirectory) try {
   const auto version = required(root,"config_version","root").value_exact<std::int64_t>();
   if (!version || (*version != 3 && *version != 4))
     fail("config_version", "expected 3 (exact) or 4 (finite volume)");
@@ -107,26 +144,41 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
   if (!(dx > 0.0) || c.xMin + dx == c.xMin || c.xMax - dx == c.xMax)
     fail("grid."+countName,"grid spacing cannot be represented on this domain");
   const auto& initials = table(root,"initials","root");
-  c.entropyWave = gridRun &&
-      string(required(initials,"type","initials"),"initials.type") == "entropy_wave";
-  if (c.entropyWave) {
-    keys(initials,"initials",{"type"});
-  } else {
+  const auto type = string(required(initials,"type","initials"),"initials.type");
+  c.entropyWave = gridRun && (type == "entropy_wave" || type == "smooth");
+  if (type == "riemann") {
     keys(initials,"initials",{"type","discontinuity","left","right"});
-    choice(initials,"type","initials","riemann");
     c.discontinuity = number(initials,"discontinuity","initials");
     if (!(c.discontinuity > c.xMin && c.discontinuity < c.xMax))
       fail("initials.discontinuity","must lie strictly inside domain.x");
     c.left=primitive(table(initials,"left","initials"),"initials.left",gas);
     c.right=primitive(table(initials,"right","initials"),"initials.right",gas);
+  } else if (c.entropyWave) {
+    keys(initials,"initials",{"type"});
+  } else {
+    const auto preset = std::find_if(std::begin(presets), std::end(presets),
+        [&](const RiemannPreset& p) { return p.name == type; });
+    if (preset == std::end(presets))
+      fail("initials.type", "unsupported initial conditions '" + type + "'");
+    keys(initials,"initials",{"type"});
+    if (c.xMin != 0 || c.xMax != 1)
+      fail("domain.x","named Riemann problems require [0, 1]; use initials.type = riemann for custom data");
+    c.discontinuity = preset->x0;
+    c.left = preset->left;
+    c.right = preset->right;
   }
   const auto& solver=table(root,"solver","root");
   if (gridRun) {
-    keys(solver,"solver",{"method","scheme","cfl","exact"});
+    keys(solver,"solver",{"method","scheme","flux","cfl","exact"});
     choice(solver,"method","solver","finite_volume");
-    const auto scheme = string(required(solver,"scheme","solver"),"solver.scheme");
+    auto scheme = string(required(solver,"scheme","solver"),"solver.scheme");
+    if (scheme == "gk") scheme = "godunov_kolgan";
+    if (scheme == "gkr") scheme = "godunov_kolgan_rodionov";
     if (scheme != "godunov" && scheme != "godunov_kolgan" && scheme != "godunov_kolgan_rodionov")
-      fail("solver.scheme","expected godunov, godunov_kolgan or godunov_kolgan_rodionov");
+      fail("solver.scheme","expected godunov, gk (godunov_kolgan) or gkr (godunov_kolgan_rodionov)");
+    const auto flux = solver.contains("flux") ? string(*solver.get("flux"),"solver.flux") : "exact";
+    if (flux != "exact")
+      fail("solver.flux","unsupported '" + flux + "'; available: exact");
     const auto cfl = number(solver,"cfl","solver");
     if (cfl <= 0) fail("solver.cfl","must be positive");
     const auto& boundaries = table(root,"boundaries","root");
@@ -140,10 +192,10 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
       return type;
     };
     const auto left = boundaryType("left"), right = boundaryType("right");
-    if (left != right) fail("boundaries","periodic boundaries must be paired");
+    if (left != right) fail("boundaries.right.type","periodic boundaries must be paired");
     if (c.entropyWave && left != "periodic")
-      fail("boundaries", "entropy_wave requires periodic boundaries");
-    c.grid = EulerGridConfig{count,cfl,scheme,left};
+      fail("boundaries.left.type", "entropy_wave requires periodic boundaries");
+    c.grid = EulerGridConfig{count,cfl,scheme,left,flux};
   } else {
     keys(solver,"solver",{"method","exact"});
     choice(solver,"method","solver","exact_riemann");
@@ -179,9 +231,19 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
     c.output=std::move(output);
   }
   return c;
+} catch (const ConfigError& e) {
+  throw std::invalid_argument("line " + std::to_string(sourceLine(root, e.key)) + ": " + e.what());
 }
 
+// CHECK: INPUT_PARSE
 EulerConfig readEulerConfig(const std::filesystem::path& path) {
   const auto absolute=std::filesystem::absolute(path).lexically_normal();
-  return parseEulerConfig(toml::parse_file(absolute.string()),absolute.parent_path());
+  try {
+    return parseEulerConfig(toml::parse_file(absolute.string()),absolute.parent_path());
+  } catch (const toml::parse_error& e) {
+    throw std::invalid_argument(absolute.string() + ": line " +
+        std::to_string(e.source().begin.line) + ": " + std::string(e.description()));
+  } catch (const std::invalid_argument& e) {
+    throw std::invalid_argument(absolute.string() + ": " + e.what());
+  }
 }

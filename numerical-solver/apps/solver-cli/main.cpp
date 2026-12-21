@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
     if (config.grid) {
       const auto result = runFiniteVolume(config, options);
       std::cout << std::setprecision(17) << "Completed: t=" << result.finalTime
-                << ", scheme=" << config.grid->scheme << ", cells=" << config.grid->cells
+                << ", scheme=" << config.grid->scheme << ", flux=" << config.grid->flux << ", cells=" << config.grid->cells
                 << ", replacements=" << result.replacements << '\n';
       std::cout << "integration_seconds=" << result.integrationSeconds << '\n';
       std::cout << "accepted_steps=" << result.acceptedSteps
