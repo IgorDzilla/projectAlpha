@@ -1,0 +1,43 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage[margin=22mm,headheight=16pt]{geometry}
+\usepackage{fontspec,amsmath,booktabs,graphicx,xcolor,fancyhdr}
+\setmainfont{DejaVu Sans}
+\definecolor{ink}{HTML}{173451}
+\definecolor{sea}{HTML}{006E70}
+\definecolor{muted}{HTML}{566A80}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small\color{sea}ЧИСЛЕННАЯ ГАЗОДИНАМИКА\quad / \quad\partid}
+\fancyhead[R]{\small\color{muted}\jobname}
+\fancyfoot[L]{\small\color{muted}Project Alpha \quad \draftlabel}
+\fancyfoot[R]{\thepage}
+\newcommand{\draftlabel}{ЧЕРНОВИК}
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\renewcommand{\arraystretch}{1.28}
+\raggedright
+\newcommand{\topic}[1]{\par\medskip{\large\bfseries\color{sea}#1}\par}
+\newcommand{\page}[1]{\clearpage{\LARGE\bfseries\color{ink}#1}\par\medskip}
+\newcommand{\start}[1]{\begin{document}\color{ink}\page{#1}}
+\newcommand{\grid}[3]{\par\begingroup\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}#1@{}}
+\toprule #2\\\midrule #3\bottomrule
+\end{tabular*}\par\endgroup}
+\newcommand{\plot}[2]{\par\begingroup\centering
+\includegraphics[width=\linewidth,height=.35\textheight,keepaspectratio]{results/hw/\jobname/#1.png}
+\par{\small #2}\par\endgroup}
+\newcommand{\metrics}{\topic{Как измеряем погрешность}
+Для средних по ячейкам $E_N=\Delta x\sum_i|\bar q_i-\bar q_i^{\,*}|$,
+$p_N=\log_2(E_N/E_{2N})$. В газовых задачах $q=\rho$.
+Эталон в задачах Римана — точное решение (§13), усреднённое по каждой ячейке квадратурой;
+на гладкой волне — точные средние $\rho=1+0{,}2\sin2\pi(x-t)$. Для переноса $E_N=\frac1N\sum_i|u_i-u_i^*|$.}
+% \cost{схемы}{задачи}{строки при равном N}{строки при равном времени}{выводы}
+\newcommand{\cost}[5]{\page{Точность и стоимость расчёта}
+#1. Задачи: #2. Замер по results/compare/machine.txt: Intel Core Ultra 7 155H, GNU 13.3.0,
+\texttt{-O3 -DNDEBUG}, Release, один поток, время цикла по времени без ввода-вывода.
+\topic{Сравнение при одинаковом числе ячеек}
+\grid{llrrrrr}{Задача & Схема & $N$ & $E_N$ & Шагов & Время, с & мкс/шаг}{#3}
+\topic{Сравнение при одинаковом времени}
+Табличные времена относятся к исходному замеру. Рисунки обновляются при повторном запуске. Бюджет — среднее геометрическое общего диапазона времени; $E$ интерполирована линейно в осях $\log t$--$\log E$ между соседними сетками.
+\grid{lrrrr}{Задача & Бюджет, с & $E_A$ & $E_{B}$ & $E_A/E_{B}$}{#4}
+\plot{cost}{Погрешность от времени интегрирования. Обе оси логарифмические.}
+\topic{Выводы}
+#5}

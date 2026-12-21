@@ -1,6 +1,7 @@
 #include "RiemannFluxFactory.hpp"
 
 #include "numerics/methods/fluxes/GodunovFlux.hpp"
+#include "numerics/methods/riemann/HllcRiemannSolver.hpp"
 #include "numerics/methods/riemann/RoeRiemannSolver.hpp"
 
 #include <stdexcept>
@@ -19,6 +20,10 @@ Builder findBuilder(std::string_view name) {
   if (name == "roe")
     return [](double gamma, ExactRiemannOptions) -> FluxPtr {
       return std::make_unique<RoeRiemannSolver>(gamma);
+    };
+  if (name == "hllc")
+    return [](double gamma, ExactRiemannOptions) -> FluxPtr {
+      return std::make_unique<HllcRiemannSolver>(gamma);
     };
   if (name == "roe_nofix")
     return [](double gamma, ExactRiemannOptions) -> FluxPtr {

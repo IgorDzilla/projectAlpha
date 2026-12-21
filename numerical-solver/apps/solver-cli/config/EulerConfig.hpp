@@ -19,6 +19,19 @@ struct EulerGridConfig {
   std::string scheme;
   std::string boundary;
   std::string flux = "exact";
+  // Предельная реконструкция схемы semenov: начальные приращения и способ наклона.
+  std::string start = "minmod";
+  std::string limit = "sequential";
+  bool predictor = true;
+  // Интегратор по времени: euler или rk3 (по умолчанию rk3 для eno3 и weno5).
+  std::string time = "euler";
+  // [solver] reconstruction_variables; без значения действует умолчание схемы.
+  std::optional<std::string> reconstruction = std::nullopt;
+  // Поправка положительности (22.7) для eno3 и weno5.
+  bool positivity = true;
+  // Схема maccormack: коэффициент вязкости (23.17) и чередование направлений разностей.
+  double kappa = 1.0;
+  bool alternate = false;
 };
 struct EulerConfig {
   double gamma = 1.4;

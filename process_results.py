@@ -34,7 +34,7 @@ def profiles(out, test, n, cases, reference):
                 lw=2.2, label="Точное решение")
         for scheme in z.METHODS:
             case = cases[scheme, test, n]
-            ax.plot(case.x, case.values[field][-1], STYLES[scheme], color=COLORS[scheme],
+            ax.plot(case.x, case.values[field][-1], ls=STYLES[scheme], color=COLORS[scheme],
                     lw=1.5, label=z.CATALOG[scheme].label)
         ax.set_ylabel(LABELS[field])
         ax.set_xlim(0, 1)

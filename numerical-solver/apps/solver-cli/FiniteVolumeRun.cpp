@@ -2,7 +2,6 @@
 #include "FiniteVolumeRun.hpp"
 #include "RiemannFluxFactory.hpp"
 
-#include <chrono>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -12,8 +11,11 @@
 #include <sstream>
 
 #include "numerics/integrators/ExplicitEuler.hpp"
+#include "numerics/integrators/SspRungeKutta3.hpp"
+#include "numerics/methods/schemes/HighOrderScheme.hpp"
 #include "numerics/io/CsvResultWriter.hpp"
 #include "numerics/methods/FiniteVolume.hpp"
+#include "numerics/methods/MacCormack.hpp"
 #include "numerics/problems/RiemannProblem1D.hpp"
 #include "numerics/solvers/ExplicitSolver.hpp"
 
@@ -21,12 +23,49 @@ namespace {
 /* Создаёт схему реконструкции по имени из TOML.
  * Выбор потока не зависит от реконструкции.
  */
-std::unique_ptr<EulerFaceScheme> makeScheme(const std::string& name, double slopeScale,
+std::unique_ptr<EulerFaceScheme> makeScheme(const EulerGridConfig& grid, double slopeScale,
     EulerReconstruction variables) {
+  const auto& name = grid.scheme;
   if (name == "godunov") return std::make_unique<GodunovScheme>();
   if (name == "godunov_kolgan") return std::make_unique<GodunovKolganScheme>(slopeScale, variables);
   if (name == "godunov_kolgan_rodionov") return std::make_unique<GodunovKolganRodionovScheme>(slopeScale, variables);
+  if (name == "semenov") {
+    using reconstruction::SlopeLimit;
+    using reconstruction::SlopeStart;
+    const auto start = grid.start == "zero" ? SlopeStart::Zero
+        : grid.start == "vanleer" ? SlopeStart::VanLeer : SlopeStart::Minmod;
+    const auto limit = grid.limit == "simultaneous" ? SlopeLimit::Simultaneous : SlopeLimit::Sequential;
+    return std::make_unique<SemenovScheme>(slopeScale, variables, start, limit, grid.predictor);
+  }
+  if (name == "eno3" || name == "weno5") {
+    if (slopeScale != 1) throw std::invalid_argument("--slope-scale applies to piecewise linear schemes");
+    return std::make_unique<HighOrderScheme>(
+        name == "eno3" ? HighOrderKind::Eno3 : HighOrderKind::Weno5, variables, grid.positivity);
+  }
   throw std::invalid_argument("Unknown solver.scheme: " + name);
+}
+
+/* Переменные реконструкции: ключ TOML или --reconstruction, иначе умолчание схемы.
+ * ENO и WENO по умолчанию восстанавливают характеристические переменные (§21.12).
+ */
+EulerReconstruction reconstructionVariables(const EulerGridConfig& grid,
+    std::optional<EulerReconstruction> cli, bool highOrder) {
+  std::optional<EulerReconstruction> toml;
+  if (grid.reconstruction)
+    toml = *grid.reconstruction == "conservative" ? EulerReconstruction::Conservative
+         : *grid.reconstruction == "characteristic" ? EulerReconstruction::Characteristic
+         : EulerReconstruction::Primitive;
+  if (toml && cli && *toml != *cli)
+    throw std::invalid_argument("--reconstruction contradicts solver.reconstruction_variables");
+  if (toml) return *toml;
+  if (cli) return *cli;
+  return highOrder ? EulerReconstruction::Characteristic : EulerReconstruction::Primitive;
+}
+
+const char* limiterName(const EulerGridConfig& grid) {
+  if (grid.scheme == "godunov") return "none";
+  if (grid.scheme == "maccormack") return grid.kappa > 0 ? "pressure_sensor_viscosity" : "none";
+  return grid.scheme == "semenov" ? "limit_reconstruction" : "minmod";
 }
 
 Field<double,1> entropyDensity(const CartesianMesh<1>& mesh, double elapsed) {
@@ -116,29 +155,55 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
     throw std::invalid_argument("--history requires an output directory");
   // Сетка должна жить дольше всех объектов, которые хранят ссылку на неё.
   const auto& grid = c.grid.value();
-  auto flux = makeRiemannFlux(grid.flux, c.gamma, c.exact);
-  const auto physicalPerFace = flux->physicalFluxesPerSolve();
+  const bool maccormack = grid.scheme == "maccormack";
   const CartesianMesh<1> mesh({c.xMin}, {(c.xMax - c.xMin) / grid.cells},
                               {grid.cells});
-  const auto boundary = grid.boundary == "periodic"
-                            ? EulerBoundary::Periodic
-                            : EulerBoundary::Transmissive;
-  auto spatial = std::make_unique<FiniteVolume>(
-      mesh, std::move(flux), grid.cfl,
-      makeScheme(grid.scheme, options.slopeScale, options.reconstruction), boundary);
+  const auto boundary = grid.boundary == "periodic" ? EulerBoundary::Periodic
+      : grid.boundary == "reflective" ? EulerBoundary::Reflective : EulerBoundary::Transmissive;
+  const bool highOrder = grid.scheme == "eno3" || grid.scheme == "weno5";
+  const auto variables = reconstructionVariables(grid, options.reconstruction, highOrder);
+  if (maccormack && options.reconstruction)
+    throw std::invalid_argument("--reconstruction does not apply to maccormack");
+  if (maccormack && options.slopeScale != 1)
+    throw std::invalid_argument("--slope-scale does not apply to maccormack");
+  std::unique_ptr<SpatialOperator<1>> spatial;
+  const HighOrderScheme* highOrderScheme = nullptr;
+  const MacCormackEuler* macCormack = nullptr;
+  std::uint64_t physicalPerFace = 0;
+  if (maccormack) {
+    auto op = std::make_unique<MacCormackEuler>(mesh, c.gamma, grid.cfl, grid.kappa,
+                                                grid.alternate, boundary);
+    macCormack = op.get();
+    spatial = std::move(op);
+  } else {
+    auto flux = makeRiemannFlux(grid.flux, c.gamma, c.exact);
+    physicalPerFace = flux->physicalFluxesPerSolve();
+    auto scheme = makeScheme(grid, options.slopeScale, variables);
+    highOrderScheme = dynamic_cast<const HighOrderScheme*>(scheme.get());
+    spatial = std::make_unique<FiniteVolume>(
+        mesh, std::move(flux), grid.cfl, std::move(scheme), boundary);
+  }
   // После передачи оператора решателю читаем его счётчики через эту ссылку.
-  const auto& diagnostics = *spatial;
+  const auto& diagnostics = dynamic_cast<const EulerDiagnostics&>(*spatial);
   auto initial = c.entropyWave ? entropyState(mesh, c.tStart, c.gamma)
       : RiemannProblem1D(c.left, c.right, c.discontinuity, c.gamma).initialState(mesh, c.tStart);
-  ExplicitSolver<1> solver(std::move(initial), std::move(spatial),
-                           std::make_unique<ExplicitEuler<1>>(),
+  const bool rk3 = grid.time == "rk3";
+  std::unique_ptr<TimeIntegrator<1>> integrator;
+  if (rk3) integrator = std::make_unique<SspRungeKutta3<1>>();
+  else integrator = std::make_unique<ExplicitEuler<1>>();
+  ExplicitSolver<1> solver(std::move(initial), std::move(spatial), std::move(integrator),
                            std::numeric_limits<double>::max());
 
-  const std::uint64_t riemannPerStep = static_cast<std::uint64_t>(grid.cells)
-      + (boundary == EulerBoundary::Transmissive ? 1 : 0);
-  const std::uint64_t predictorFluxes = grid.scheme == "godunov_kolgan_rodionov"
+  // Правая часть вычисляется один раз за шаг Эйлера и трижды за шаг РК-3.
+  const std::uint64_t stages = rk3 ? 3 : 1;
+  const std::uint64_t riemannPerStep = maccormack ? 0 : stages * (static_cast<std::uint64_t>(grid.cells)
+      + (boundary == EulerBoundary::Periodic ? 0 : 1));
+  const bool predictor = grid.scheme == "godunov_kolgan_rodionov"
+      || (grid.scheme == "semenov" && grid.predictor);
+  const std::uint64_t predictorFluxes = predictor
       ? 2 * static_cast<std::uint64_t>(grid.cells) : 0;
-  const std::uint64_t fluxesPerStep = riemannPerStep * physicalPerFace + predictorFluxes;
+  const std::uint64_t fluxesPerStep = macCormack ? macCormack->fluxesPerStep()
+      : riemannPerStep * physicalPerFace + predictorFluxes;
 
   // Без [output] расчёт выполняется в памяти. Для --history нужен каталог вывода.
   std::unique_ptr<CsvResultWriter> writer;
@@ -152,15 +217,23 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
     meta.open(c.output->directory / "run.txt");
     meta << std::setprecision(17)
          << "model=euler_1d\nmethod=finite_volume\nrepresentation=cell_averages\n"
-         << "scheme=" << grid.scheme << "\nflux=" << grid.flux << "\nlimiter=" << (grid.scheme == "godunov" ? "none" : "minmod")
-         << "\nreconstruction=" << (grid.scheme == "godunov" ? "constant" :
-             std::string(reconstructionName(options.reconstruction)) + "_linear")
+         << "scheme=" << grid.scheme << "\nflux=" << grid.flux << "\nlimiter=" << limiterName(grid)
+         << "\nreconstruction=" << (grid.scheme == "godunov" ? "constant" : maccormack ? "none" :
+             std::string(reconstructionName(variables)) + (grid.scheme == "eno3" ? "_eno3"
+                 : grid.scheme == "weno5" ? "_weno5" : "_linear"))
          << "\ncells=" << grid.cells << "\ncfl=" << grid.cfl << "\nboundary=" << grid.boundary
          << "\nx_min=" << c.xMin << "\nx_max=" << c.xMax
          << "\ngamma=" << c.gamma << "\nt_start=" << c.tStart << "\nt_end=" << c.tEnd
          << "\nslope_scale=" << options.slopeScale
-         << "\nreconstruction_variables=" << (grid.scheme == "godunov" ? "none" : reconstructionName(options.reconstruction))
+         << "\nreconstruction_variables=" << (grid.scheme == "godunov" || maccormack ? "none"
+                                                                         : reconstructionName(variables))
+         << "\ntime_integrator=" << grid.time << "\nghost_cells=" << diagnostics.ghostCells()
          << "\ntiming_includes_history=" << options.history << '\n';
+    if (highOrder) meta << "positivity=" << grid.positivity << '\n';
+    if (maccormack) meta << "kappa=" << grid.kappa << "\nalternate=" << grid.alternate << '\n';
+    if (grid.scheme == "semenov")
+      meta << "slope_start=" << grid.start << "\nslope_limit=" << grid.limit
+           << "\npredictor=" << grid.predictor << '\n';
   }
   if (options.history) {
     history.exceptions(std::ios::failbit | std::ios::badbit);
@@ -189,7 +262,36 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
            << "\nphysical_flux_evaluations=" << diagnostics.physicalFluxEvaluations()
            << "\nexpected_riemann_solves=" << riemannPerStep * solver.acceptedSteps()
            << "\nexpected_physical_flux_evaluations=" << fluxesPerStep * solver.acceptedSteps()
-           << '\n' << std::flush;
+           << '\n';
+    if (writer && grid.scheme == "semenov")
+      meta << "limit_reconstructions=" << diagnostics.reconstructions()
+           << "\nlimit_passes_max=" << diagnostics.maxPasses() << "\nlimit_passes_mean="
+           << (diagnostics.reconstructions()
+                   ? static_cast<double>(diagnostics.totalPasses()) / diagnostics.reconstructions()
+                   : 0.0)
+           << '\n';
+    // Время этапов правой части за весь расчёт: реконструкция, характеристики, Риман.
+    if (writer)
+      meta << "reconstruction_seconds=" << diagnostics.reconstructionSeconds()
+           << "\ncharacteristic_seconds=" << diagnostics.characteristicSeconds()
+           << "\nriemann_seconds=" << diagnostics.riemannSeconds() << '\n';
+    if (writer && highOrderScheme) {
+      if (!highOrderScheme->faceWeights().empty()) {
+        meta << "contact_weights=";
+        for (const auto& w : highOrderScheme->faceWeights())
+          meta << w[0] << ' ' << w[1] << ' ' << w[2] << ' ';
+        meta << '\n';
+      }
+      meta << "positivity_fixes=" << highOrderScheme->positivityFixes() << '\n';
+      if (grid.scheme == "eno3") {
+        const auto& s = highOrderScheme->stencils();
+        meta << "eno_stencil_s0=" << s[0] << "\neno_stencil_s1=" << s[1]
+             << "\neno_stencil_s2=" << s[2] << '\n';
+      }
+    }
+    if (writer && macCormack)
+      meta << "viscosity_saturated_faces=" << macCormack->saturatedFaces() << '\n';
+    if (writer) meta << std::flush;
   };
   std::optional<DensityMetrics> metrics;
   double integrationSeconds = 0.0;
@@ -208,16 +310,11 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
         }
       };
     }
-    const int threadsBefore = writer ? timing::processThreads() : 0;
-    const auto start = std::chrono::steady_clock::now();
-    // run() сам подбирает dt по CFL и повторяет шаги до точного c.tEnd.
-    solver.run(c.tEnd,observer);
-    const auto finishTime = std::chrono::steady_clock::now();
-    integrationSeconds = std::chrono::duration<double>(finishTime - start).count();
+    integrationSeconds = timing::measure(writer ? &meta : nullptr, [&] {
+      solver.run(c.tEnd, observer);
+    });
     if (writer) {
-      const int threadsAfter = timing::processThreads();
       saveLayer(solver.state());
-      timing::report(meta, threadsBefore, threadsAfter);
       meta << "integration_seconds=" << integrationSeconds << '\n';
     }
   } catch (const std::exception& e) {

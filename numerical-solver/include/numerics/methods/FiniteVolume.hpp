@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EulerDiagnostics.hpp"
 #include "SpatialOperator.hpp"
 #include "schemes/EulerFaceScheme.hpp"
 #include <memory>
@@ -10,7 +11,7 @@
 /* Оператор конечных объёмов для средних газодинамических U по ячейкам.
  * Собирает состояния граней и локальные потоки, но не обновляет время.
  */
-class FiniteVolume final : public SpatialOperator<1> {
+class FiniteVolume final : public SpatialOperator<1>, public EulerDiagnostics {
  public:
   // Модель газа берём из потока, чтобы на гранях и в ячейках совпадал gamma.
   FiniteVolume(const CartesianMesh<1>& mesh, std::unique_ptr<RiemannFlux> flux,
@@ -48,9 +49,19 @@ class FiniteVolume final : public SpatialOperator<1> {
   /*
    * Возвращает число замен нефизичной реконструкции на среднее ячейки.
    */
-  std::size_t replacements() const noexcept { return replacements_; }
-  std::uint64_t riemannSolves() const noexcept { return flux_->riemannSolves(); }
-  std::uint64_t physicalFluxEvaluations() const noexcept {
+  std::size_t replacements() const noexcept override { return replacements_; }
+  // Проходы предельной реконструкции: число вызовов, сумма и максимум.
+  std::size_t reconstructions() const noexcept override { return reconstructions_; }
+  std::size_t totalPasses() const noexcept override { return totalPasses_; }
+  std::size_t maxPasses() const noexcept override { return maxPasses_; }
+  // Время этапов правой части: реконструкция вместе с фиктивными ячейками,
+  // переход к характеристическим переменным и обратно, решение задач Римана.
+  double reconstructionSeconds() const noexcept override { return reconstructionSeconds_; }
+  double characteristicSeconds() const noexcept override { return characteristicSeconds_; }
+  double riemannSeconds() const noexcept override { return riemannSeconds_; }
+  std::size_t ghostCells() const override { return scheme_->ghosts(); }
+  std::uint64_t riemannSolves() const noexcept override { return flux_->riemannSolves(); }
+  std::uint64_t physicalFluxEvaluations() const noexcept override {
     // Потоки корректора и потоки предиктора ГКР считаются в разных объектах.
     return flux_->physicalFluxEvaluations() + gas_.physicalFluxEvaluations();
   }
@@ -63,4 +74,6 @@ class FiniteVolume final : public SpatialOperator<1> {
   std::unique_ptr<EulerFaceScheme> scheme_;
   EulerBoundary boundary_;
   mutable std::size_t replacements_ = 0;
+  mutable std::size_t reconstructions_ = 0, totalPasses_ = 0, maxPasses_ = 0;
+  mutable double reconstructionSeconds_ = 0, characteristicSeconds_ = 0, riemannSeconds_ = 0;
 };

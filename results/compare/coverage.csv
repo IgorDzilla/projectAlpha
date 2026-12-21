@@ -2,7 +2,7 @@ scheme,smooth,sod_200,toro_100_200,sod_grids,work_precision_curves
 godunov,4,1,10,5,2
 gk,4,1,10,5,2
 gkr,4,1,10,5,2
-semenov,0,0,0,0,0
-eno3,0,0,0,0,0
-weno5,0,0,0,0,0
-maccormack,0,0,0,0,0
+semenov,4,1,10,5,2
+eno3,4,1,10,5,2
+weno5,4,1,10,5,2
+maccormack,4,1,10,5,2

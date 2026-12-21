@@ -21,12 +21,17 @@ add_library(numerics STATIC
   src/diagnostics/DensityMetrics.cpp
   src/problems/RiemannProblem1D.cpp
   src/methods/EulerFaceScheme.cpp
+  src/methods/LimitReconstruction.cpp
+  src/methods/HighOrderScheme.cpp
+  src/methods/MacCormack.cpp
+  src/methods/HopfOperator.cpp
   src/methods/FiniteVolume.cpp
   src/io/CsvResultWriter.cpp
   src/io/WaveCsvResultWriter.cpp
   src/models/EulerEquations.cpp
   src/methods/riemann/ExactEulerRiemannSolver.cpp
   src/methods/riemann/RoeRiemannSolver.cpp
+  src/methods/riemann/HllcRiemannSolver.cpp
 )
 target_include_directories(numerics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(numerics PUBLIC cxx_std_17)
@@ -117,6 +122,14 @@ if(BUILD_TESTING)
   add_executable(transport-test tests/transport-test.cpp)
   target_link_libraries(transport-test PRIVATE numerics)
   add_test(NAME transport COMMAND transport-test)
+
+  add_executable(limit-reconstruction-test tests/limit-reconstruction-test.cpp)
+  target_link_libraries(limit-reconstruction-test PRIVATE numerics)
+  add_test(NAME limit-reconstruction COMMAND limit-reconstruction-test)
+
+  add_executable(high-order-test tests/high-order-test.cpp)
+  target_link_libraries(high-order-test PRIVATE numerics)
+  add_test(NAME high-order COMMAND high-order-test)
 
   add_executable(cross-test tests/cross-test.cpp)
   target_link_libraries(cross-test PRIVATE numerics)

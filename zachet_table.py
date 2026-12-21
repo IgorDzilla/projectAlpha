@@ -37,17 +37,16 @@ class Method:
     flux: str = "exact"
 
 
-# Активируем схему после подключения в solver-cli.
 CATALOG = {
     "godunov": Method("godunov", "Годунов", .9, .85),
     "gk": Method("godunov_kolgan", "ГК", .4),
     "gkr": Method("godunov_kolgan_rodionov", "ГКР", .8, 1.8),
     "semenov": Method("semenov", "Семёнов", .4),
-    "eno3": Method("eno3", "ENO-3", .4, 2.7),
-    "weno5": Method("weno5", "WENO-5", .4, 4.5),
+    "eno3": Method("eno3", "ENO-3", .4, 2.7, "hllc"),
+    "weno5": Method("weno5", "WENO-5", .4, 4.5, "hllc"),
     "maccormack": Method("maccormack", "Мак-Кормак", .8, 1.8, "none"),
 }
-METHODS = ("godunov", "gk", "gkr")
+METHODS = tuple(CATALOG)
 SIZES = {"smooth": (20, 40, 80, 160), "sod": (50, 100, 200, 400, 800),
          **{t: (100, 200) for t in RIEMANN if t != "sod"}}
 TRANSPORT = {"lin_sine", "adv_step", "adv_sin2"}
@@ -60,7 +59,7 @@ NAMES = {
 }
 
 
-FLUXES = ("exact", "roe")
+FLUXES = ("exact", "roe", "hllc")
 
 
 def problem(test, flux="exact"):
@@ -82,6 +81,9 @@ def case_cfl(scheme, test, n):
         return .4 * (1 / n)**(2/3) if scheme == "weno5" else .4
     if scheme == "maccormack":
         return {"toro2": .2, "toro3": .4}.get(test, CATALOG[scheme].cfl)
+    # §22: на Торо-2 WENO-5 требует уменьшенного шага.
+    if scheme == "weno5" and test == "toro2":
+        return .2
     return CATALOG[scheme].cfl
 
 
@@ -116,6 +118,11 @@ RAW = ROOT / "results/zachet"
 REFERENCE_POINTS = 4000
 
 
+def toml(folder):
+    # Имя каталога может содержать точку (kappa=0.5), поэтому не with_suffix.
+    return folder.parent / f"{folder.name}.toml"
+
+
 def calculate_case(folder, config, cli="solver-cli", *, flux=None, test=None):
     folder.mkdir(parents=True, exist_ok=True)
     # CLI требует пустой каталог. Для известного отказа сохраняем только метаданные.
@@ -125,7 +132,7 @@ def calculate_case(folder, config, cli="solver-cli", *, flux=None, test=None):
         if known_failure(meta, flux, test):
             (folder / "solution.csv").unlink(missing_ok=True)
             (output / "run.txt").replace(folder / "run.txt")
-            output.with_suffix(".toml").replace(folder.with_suffix(".toml"))
+            toml(output).replace(toml(folder))
             return meta
         if meta.get("status") != "complete" or meta.get("error"):
             raise ValueError(f"{folder}: {meta.get('error', meta.get('status'))}")
@@ -136,7 +143,7 @@ def calculate_case(folder, config, cli="solver-cli", *, flux=None, test=None):
             files.append("history.csv")
         for name in files:
             (output / name).replace(folder / name)
-        output.with_suffix(".toml").replace(folder.with_suffix(".toml"))
+        toml(output).replace(toml(folder))
         return meta
 
 

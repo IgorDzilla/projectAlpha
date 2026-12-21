@@ -10,6 +10,10 @@ struct TransportConfig {
   std::string profile, schemeName;
   TransportScheme scheme;
   TVDLimiter limiter = TVDLimiter::Minmod;
+  TransportSlopes slopes;
+  // hopf_1d: u_t + (u²/2)_x = 0 в узлах; иначе линейный перенос средних.
+  bool hopf = false;
+  bool alternate = false;
   std::filesystem::path output;
 };
 

@@ -28,8 +28,9 @@ class ProcessingTests(unittest.TestCase):
         for n in z.SIZES["smooth"]:
             cfl, flux = rows["weno5", "smooth", n]
             self.assertAlmostEqual(cfl / n, .4 * (1/n)**(5/3))
-            self.assertEqual(flux, "exact")
-        self.assertEqual(rows["weno5", "toro2", 100], (.4, "exact"))
+            self.assertEqual(flux, "hllc")
+        self.assertEqual(rows["weno5", "toro2", 100], (.2, "hllc"))
+        self.assertEqual(rows["eno3", "sod", 200], (.4, "hllc"))
         self.assertEqual(rows["maccormack", "toro2", 100], (.2, "none"))
         self.assertEqual(rows["maccormack", "toro3", 200], (.4, "none"))
         self.assertEqual(rows["maccormack", "sod", 800], (.8, "none"))
@@ -81,7 +82,7 @@ class ProcessingTests(unittest.TestCase):
                 out = results / "compare"
                 self.assertEqual(len(list(out.glob("*.png"))), 16)
                 comparison = z.read_table(out / "riemann.csv")
-                self.assertEqual(len(comparison), 11)
+                self.assertEqual(len(comparison), len(z.FLUXES)*len(z.RIEMANN)-1)
                 self.assertEqual({k[2] for k in comparison if k[1] == "roe"}, set(z.RIEMANN) - {"toro2"})
                 self.assertIn("godunov,roe,toro2,100", (out / "riemann_failures.csv").read_text())
                 failure = raw / "godunov/roe/toro2/100/run.txt"

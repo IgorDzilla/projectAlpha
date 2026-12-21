@@ -1,5 +1,6 @@
 #include "../RunTiming.hpp"
-#include <chrono>
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -10,6 +11,7 @@
 #include "TransportRun.hpp"
 #include "numerics/diagnostics/TransportMetrics.hpp"
 #include "numerics/integrators/ExplicitEuler.hpp"
+#include "numerics/methods/HopfOperator.hpp"
 #include "numerics/problems/TransportProblem1D.hpp"
 #include "numerics/solvers/ExplicitSolver.hpp"
 
@@ -19,6 +21,66 @@ std::ofstream output(const std::filesystem::path& path) {
   file.exceptions(std::ios::failbit | std::ios::badbit);
   file << std::setprecision(17);
   return file;
+}
+
+struct ReconstructionError {
+  double l1 = 0, linf = 0;
+  std::size_t cells = 0, passes = 0;
+};
+
+/* Погрешность max|p(x) - sin 2πx| по ячейкам, не являющимся экстремумами (§15б.11).
+ * L1 — интеграл |p - u| по тем же ячейкам.
+ */
+ReconstructionError sineReconstruction(const CartesianMesh<1>& mesh, const State<1>& state,
+                                       TransportSlopes slopes) {
+  constexpr double pi = 3.14159265358979323846;
+  constexpr int samples = 64;
+  const auto& field = state.component(0);
+  const auto n = field.size();
+  const double h = mesh.step()[0];
+  std::vector<double> u(n);
+  for (std::size_t i = 0; i < n; ++i) u[i] = field[i];
+  const auto s = reconstruction::cellSlopes(u, slopes.start, slopes.limit, true);
+  ReconstructionError error;
+  error.passes = s.passes;
+  for (std::size_t i = 0; i < n; ++i) {
+    const double left = u[i] - u[(i + n - 1) % n], right = u[(i + 1) % n] - u[i];
+    if (left * right <= 0) continue;
+    ++error.cells;
+    const double center = mesh.cellCenter(i)[0];
+    double integral = 0;
+    for (int k = 0; k <= samples; ++k) {
+      const double xi = static_cast<double>(k) / samples - 0.5;
+      const double e = std::abs(u[i] + s.values[i] * xi - std::sin(2 * pi * (center + xi * h)));
+      error.linf = std::max(error.linf, e);
+      integral += (k == 0 || k == samples ? 0.5 : 1.0) * e;
+    }
+    error.l1 += integral * h / samples;
+  }
+  return error;
+}
+
+constexpr double hopfPi = 3.14159265358979323846;
+double hopfInitial(double x) { return 0.5 + 0.25 * std::sin(2 * hopfPi * x); }
+
+/* Точное решение Хопфа до опрокидывания: u = u0(ξ), x = ξ + t u0(ξ) (метод Ньютона).
+ * Производная 1 + t u0'(ξ) положительна при t < 2/π.
+ */
+Field<double, 1> hopfExact(const CartesianMesh<1>& mesh, double t) {
+  if (t * 0.5 * hopfPi >= 1) throw std::invalid_argument("Hopf exact solution requires t < 2/pi");
+  Field<double, 1> exact(mesh);
+  for (std::size_t i = 0; i < mesh.cellCount(); ++i) {
+    const double x = mesh.cellCenter(i)[0];
+    double xi = x - 0.5 * t;
+    for (int k = 0; k < 100; ++k) {
+      const double g = xi + t * hopfInitial(xi) - x;
+      const double step = g / (1 + t * 0.5 * hopfPi * std::cos(2 * hopfPi * xi));
+      xi -= step;
+      if (std::abs(step) < 1e-15) break;
+    }
+    exact[i] = hopfInitial(xi);
+  }
+  return exact;
 }
 }  // namespace
 
@@ -34,33 +96,44 @@ void runTransport(const TransportConfig& config) {
   TransportEquation1D model(config.speed);
   auto problem = config.profile == "sine" ? TransportProblem1D::sine()
                                           : TransportProblem1D::composite();
-  const auto initial = problem.initialState(mesh, config.start);
-  auto spatial = std::make_unique<TransportOperator1D>(
-      mesh, model, config.cfl, config.scheme, config.limiter);
+  // Хопф: значения в узлах x_i = (i + 1/2) dx, а не средние по ячейкам.
+  auto initial = problem.initialState(mesh, config.start);
+  if (config.hopf)
+    for (std::size_t i = 0; i < config.cells; ++i)
+      initial.component(0)[i] = hopfInitial(mesh.cellCenter(i)[0]);
+  std::unique_ptr<SpatialOperator<1>> spatial;
+  const TransportOperator1D* linear = nullptr;
+  if (config.hopf) {
+    spatial = std::make_unique<HopfOperator1D>(
+        mesh, config.cfl,
+        config.scheme == TransportScheme::MacCormack ? HopfScheme::MacCormack : HopfScheme::Upwind,
+        config.alternate);
+  } else {
+    auto op = std::make_unique<TransportOperator1D>(
+        mesh, model, config.cfl, config.scheme, config.limiter, config.slopes, config.alternate);
+    linear = op.get();
+    spatial = std::move(op);
+  }
   ExplicitSolver<1> solver(initial, std::move(spatial),
                            std::make_unique<ExplicitEuler<1>>(),
                            std::numeric_limits<double>::max());
   transport::History history(dx);
   RunOptions options;
-  options.fixedStep = true;
-  const int threadsBefore = timing::processThreads();
-  const auto begin = std::chrono::steady_clock::now();
-  solver.run(
-      config.end, [&](const State<1>& state) { history.observe(state); },
-      options);
-  const double seconds =
-      std::chrono::duration<double>(std::chrono::steady_clock::now() - begin)
-          .count();
-  const int threadsAfter = timing::processThreads();
+  // У Хопфа шаг зависит от max|u| слоя; у линейного переноса он постоянен.
+  options.fixedStep = !config.hopf;
+  std::ostringstream report;
+  const double seconds = timing::measure(&report, [&] {
+    solver.run(config.end, [&](const State<1>& state) { history.observe(state); }, options);
+  });
 
   const auto& final = solver.state();
-  const auto exact =
-      problem.exactAverage(mesh, model, final.time() - config.start);
+  const auto exact = config.hopf ? hopfExact(mesh, final.time() - config.start)
+      : problem.exactAverage(mesh, model, final.time() - config.start);
   const auto error = transport::error(final.component(0), exact, dx);
-  std::ostringstream report;
-  timing::report(report, threadsBefore, threadsAfter);
   report << std::setprecision(17)
          << "status=complete\nscheme=" << config.schemeName
+         << "\nequation=" << (config.hopf ? "hopf" : "linear_transport")
+         << "\nrepresentation=" << (config.hopf ? "nodes" : "cell_averages")
          << "\nprofile=" << config.profile << "\nspeed=" << config.speed
          << "\ncells=" << config.cells << "\ncfl=" << config.cfl
          << "\ninitial_time=" << config.start << "\nfinal_time=" << final.time()
@@ -72,6 +145,23 @@ void runTransport(const TransportConfig& config) {
          << "\nTV_growth=" << history.maxGrowth()
          << "\ntv_max_step=" << history.maxStep() << "\nL1=" << error.l1
          << "\nLinf=" << error.linf << '\n';
+  if (config.scheme == TransportScheme::MacCormack) report << "alternate=" << config.alternate << '\n';
+  if (config.scheme == TransportScheme::Slopes) {
+    const auto& diagnostics = *linear;
+    report << "slope_start=" << reconstruction::slopeStartName(config.slopes.start)
+           << "\nslope_limit=" << reconstruction::slopeLimitName(config.slopes.limit)
+           << "\nlimit_reconstructions=" << diagnostics.reconstructions()
+           << "\nlimit_passes_max=" << diagnostics.maxPasses() << "\nlimit_passes_mean="
+           << (diagnostics.reconstructions()
+                   ? static_cast<double>(diagnostics.totalPasses()) / diagnostics.reconstructions()
+                   : 0.0)
+           << '\n';
+    if (config.profile == "sine") {
+      const auto recon = sineReconstruction(mesh, initial, config.slopes);
+      report << "recon_L1=" << recon.l1 << "\nrecon_Linf=" << recon.linf
+             << "\nrecon_cells=" << recon.cells << "\nrecon_passes=" << recon.passes << '\n';
+    }
+  }
   if (!dir.empty()) {
     fs::create_directories(dir);
     auto solution = output(dir / "solution.csv");

@@ -208,16 +208,39 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
   }
   const auto& solver=table(root,"solver","root");
   if (gridRun) {
-    keys(solver,"solver",{"method","scheme","flux","cfl","exact"});
+    keys(solver,"solver",{"method","scheme","flux","cfl","exact","start","limit","predictor",
+                          "time","reconstruction_variables","positivity","kappa","alternate"});
     choice(solver,"method","solver","finite_volume");
     auto scheme = string(required(solver,"scheme","solver"),"solver.scheme");
     if (scheme == "gk") scheme = "godunov_kolgan";
     if (scheme == "gkr") scheme = "godunov_kolgan_rodionov";
-    if (scheme != "godunov" && scheme != "godunov_kolgan" && scheme != "godunov_kolgan_rodionov")
-      fail("solver.scheme","expected godunov, gk (godunov_kolgan) or gkr (godunov_kolgan_rodionov)");
-    const auto flux = solver.contains("flux") ? string(*solver.get("flux"),"solver.flux") : "exact";
-    if (!supportsRiemannFlux(flux))
-      fail("solver.flux","unsupported '" + flux + "'; available: exact, roe, roe_nofix");
+    if (scheme != "godunov" && scheme != "godunov_kolgan" && scheme != "godunov_kolgan_rodionov"
+        && scheme != "semenov" && scheme != "eno3" && scheme != "weno5" && scheme != "maccormack")
+      fail("solver.scheme","expected godunov, gk (godunov_kolgan), gkr (godunov_kolgan_rodionov), "
+                           "semenov, eno3, weno5 or maccormack");
+    const bool maccormack = scheme == "maccormack";
+    std::string start = "minmod", limit = "sequential";
+    bool predictor = true;
+    if (solver.contains("start") || solver.contains("limit") || solver.contains("predictor")) {
+      if (scheme != "semenov") fail("solver.start","start, limit and predictor require scheme = semenov");
+      if (const auto* node = solver.get("predictor")) {
+        const auto value = node->value<bool>();
+        if (!node->is_boolean() || !value) fail("solver.predictor","expected true or false");
+        predictor = *value;
+      }
+      if (solver.contains("start")) start = string(*solver.get("start"),"solver.start");
+      if (solver.contains("limit")) limit = string(*solver.get("limit"),"solver.limit");
+      if (start != "zero" && start != "minmod" && start != "vanleer")
+        fail("solver.start","expected zero, minmod or vanleer");
+      if (limit != "sequential" && limit != "simultaneous")
+        fail("solver.limit","expected sequential or simultaneous");
+    }
+    const auto flux = solver.contains("flux") ? string(*solver.get("flux"),"solver.flux")
+                                              : std::string(maccormack ? "none" : "exact");
+    // У Мак-Кормака поток — значение F(U) в узле, задача Римана не решается.
+    if (maccormack && flux != "none") fail("solver.flux","maccormack requires flux = none");
+    if (!maccormack && !supportsRiemannFlux(flux))
+      fail("solver.flux","unsupported '" + flux + "'; available: exact, roe, roe_nofix, hllc");
     const auto cfl = number(solver,"cfl","solver");
     if (cfl <= 0) fail("solver.cfl","must be positive");
     const auto& boundaries = table(root,"boundaries","root");
@@ -227,15 +250,55 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
       const auto& settings = table(boundaries,side,"boundaries");
       keys(settings,path,{"type"});
       auto type = string(required(settings,"type",path),path+".type");
-      if (type != "transmissive" && type != "periodic") fail(path+".type","expected transmissive or periodic");
+      if (type != "transmissive" && type != "periodic" && type != "reflective")
+        fail(path+".type","expected transmissive, periodic or reflective");
       return type;
     };
     const auto left = boundaryType("left"), right = boundaryType("right");
-    if (left != right) fail("boundaries.right.type","periodic boundaries must be paired");
+    if (left != right) fail("boundaries.right.type","left and right boundaries must have the same type");
     if (c.entropyWave && left != "periodic")
     // Наличие c.grid — признак сеточной ветки для main.cpp.
       fail("boundaries.left.type", "entropy_wave requires periodic boundaries");
-    c.grid = EulerGridConfig{count,cfl,scheme,left,flux};
+    c.grid = EulerGridConfig{count,cfl,scheme,left,flux,start,limit,predictor};
+    const bool highOrder = scheme == "eno3" || scheme == "weno5";
+    if (const auto* node = solver.get("time")) {
+      const auto time = string(*node,"solver.time");
+      if (time != "euler" && time != "rk3") fail("solver.time","expected euler or rk3");
+      // Предиктор уже даёт второй порядок по времени внутри одного шага.
+      if (time == "rk3" && (maccormack || scheme == "godunov_kolgan_rodionov" ||
+                            (scheme == "semenov" && predictor)))
+        fail("solver.time","rk3 requires a scheme without predictor");
+      c.grid->time = time;
+    } else {
+      c.grid->time = highOrder ? "rk3" : "euler";
+    }
+    if (const auto* node = solver.get("reconstruction_variables")) {
+      const auto variables = string(*node,"solver.reconstruction_variables");
+      if (variables != "primitive" && variables != "conservative" && variables != "characteristic")
+        fail("solver.reconstruction_variables","expected primitive, conservative or characteristic");
+      if (scheme == "godunov" || maccormack)
+        fail("solver.reconstruction_variables", scheme + " has no reconstruction");
+      c.grid->reconstruction = variables;
+    }
+    if (const auto* node = solver.get("positivity")) {
+      const auto value = node->value<bool>();
+      if (!node->is_boolean() || !value) fail("solver.positivity","expected true or false");
+      if (!highOrder) fail("solver.positivity","positivity requires scheme = eno3 or weno5");
+      c.grid->positivity = *value;
+    }
+    if (solver.contains("kappa") || solver.contains("alternate")) {
+      if (!maccormack) fail("solver.kappa","kappa and alternate require scheme = maccormack");
+      if (solver.contains("kappa")) {
+        c.grid->kappa = number(solver,"kappa","solver");
+        if (c.grid->kappa < 0) fail("solver.kappa","must be non-negative");
+      }
+      if (const auto* node = solver.get("alternate")) {
+        const auto value = node->value<bool>();
+        if (!node->is_boolean() || !value) fail("solver.alternate","expected true or false");
+        c.grid->alternate = *value;
+      }
+    }
+    if (maccormack && cfl > 1) fail("solver.cfl","maccormack requires cfl <= 1");
   } else {
     keys(solver,"solver",{"method","exact"});
     choice(solver,"method","solver","exact_riemann");

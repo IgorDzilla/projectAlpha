@@ -58,3 +58,10 @@ config-test-results/
 
 # Заготовки модулей в include/numerics НЕ игнорируем.
 # Исходники, CMakeLists.txt, тесты, входные конфиги и лицензии также остаются.
+
+# Иллюстрации отчётов раздела 7
+!/results/hw/
+/results/hw/**
+!/results/hw/**/
+!/results/hw/**/*.png
+!/results/hw/*/extra.csv

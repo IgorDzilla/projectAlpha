@@ -1,0 +1,15 @@
+scheme,flux,test,N,CFL,t_end,L1,Linf,cpu_s,steps,TV_growth,options,error
+upwind,none,lin_sine,320,0.8,1.0,0.00780572371147783,0.01226088409446946,0.00188127,400,8.8817841970012523e-16,,
+upwind,none,hopf,320,0.8,0.4,0.0010646660481553913,0.004136286630291863,0.00083466,120,7.7715611723760958e-16,,
+maccormack,none,sod,200,0.8,0.2,0.004401930996502821,0.10033660710671366,0.0028380340000000001,110,,kappa=0.5,
+maccormack,none,sod,200,0.8,0.2,0.005054309620261294,0.099011192740021348,0.00312897,109,,kappa=2,
+maccormack_k0,none,sod,200,0.8,0.2,0.026517350016570334,0.23018195960753071,0.0030578929999999999,130,,kappa=0;alternate=true,
+maccormack,none,toro2,200,0.21,0.15,,,,,,,finite-volume run after t=0: cell 99 at t=0.00038204998510973036: Euler state requires finite velocity and positive finite density/pressure
+maccormack,none,toro2,200,0.22,0.15,,,,,,,finite-volume run after t=0: cell 99 at t=0.00040024284154352706: Euler state requires finite velocity and positive finite density/pressure
+maccormack,none,toro2,200,0.23,0.15,,,,,,,finite-volume run after t=0: cell 99 at t=0.00041843569797732371: Euler state requires finite velocity and positive finite density/pressure
+maccormack,none,toro2,200,0.24,0.15,,,,,,,finite-volume run after t=0: cell 99 at t=0.00043662855441112036: Euler state requires finite velocity and positive finite density/pressure
+maccormack,none,toro2,200,0.25,0.15,,,,,,,finite-volume run after t=0: cell 99 at t=0.00045482141084491712: Euler state requires finite velocity and positive finite density/pressure
+maccormack,none,toro2,200,0.3,0.15,,,,,,,finite-volume run after t=0: cell 99 at t=0.00054578569301390052: Euler state requires finite velocity and positive finite density/pressure
+maccormack,none,toro2,200,0.4,0.15,,,,,,,finite-volume run after t=0: cell 99 at t=0.00072771425735186732: Euler state requires finite velocity and positive finite density/pressure
+maccormack,none,toro2,200,0.6,0.15,,,,,,,finite-volume run after t=0: cell 99 at t=0.001091571386027801: Euler state requires finite velocity and positive finite density/pressure
+maccormack,none,toro2,200,0.8,0.15,,,,,,,finite-volume run after t=0: cell 99 at t=0.0014554285147037346: Euler state requires finite velocity and positive finite density/pressure

@@ -2,6 +2,7 @@
 #include "RiemannFluxFactory.hpp"
 #include "config/EulerConfig.hpp"
 #include "numerics/methods/FiniteVolume.hpp"
+#include "numerics/methods/schemes/HighOrderScheme.hpp"
 #include "numerics/problems/RiemannProblem1D.hpp"
 #include "numerics/integrators/ExplicitEuler.hpp"
 #include "numerics/solvers/ExplicitSolver.hpp"
@@ -398,10 +399,13 @@ int main(int argc, char** argv) {
     projection(); densityMetricsTest(); checkSchemes(); checkReconstructionVariants();
     checkPairedFallback(); checkToro2();
     constantAndContact(); balanceAndCache(config); failureIsAtomic(config);
-    for (const char* flux : {"exact", "roe", "roe_nofix"}) {
+    for (const char* flux : {"exact", "roe", "roe_nofix", "hllc"}) {
       periodicConservation(std::make_unique<GodunovScheme>(), flux);
       periodicConservation(std::make_unique<GodunovKolganScheme>(), flux);
       periodicConservation(std::make_unique<GodunovKolganRodionovScheme>(), flux);
+      periodicConservation(std::make_unique<SemenovScheme>(), flux);
+      periodicConservation(std::make_unique<HighOrderScheme>(HighOrderKind::Eno3), flux);
+      periodicConservation(std::make_unique<HighOrderScheme>(HighOrderKind::Weno5), flux);
     }
     // Полный расчёт Сода на двух сетках проходит через ExplicitSolver.run().
     // Ошибка плотности на более мелкой сетке должна уменьшиться.

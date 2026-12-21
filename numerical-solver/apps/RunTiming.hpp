@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <fstream>
 #include <limits>
 #include <string>
@@ -28,5 +29,17 @@ inline void report(std::ostream& out, int before, int after) {
       << "compiler=" << SOLVER_COMPILER << '\n'
       << "threads_before=" << before << '\n'
       << "threads_after=" << after << '\n';
+}
+
+// Только вызов solve входит в замер, без /proc и записи метаданных.
+template<class Solve>
+double measure(std::ostream* out, Solve solve) {
+  using Clock = std::chrono::steady_clock;
+  const int before = out ? processThreads() : 0;
+  const auto start = Clock::now();
+  solve();
+  const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+  if (out) report(*out, before, processThreads());
+  return seconds;
 }
 }

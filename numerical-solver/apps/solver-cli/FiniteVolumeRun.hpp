@@ -20,7 +20,8 @@ struct FiniteVolumeRunResult {
 struct FiniteVolumeRunOptions {
   bool history = false;
   double slopeScale = 1.0;
-  EulerReconstruction reconstruction = EulerReconstruction::Primitive;
+  // Без значения берётся [solver] reconstruction_variables или умолчание схемы.
+  std::optional<EulerReconstruction> reconstruction;
 };
 
 /*

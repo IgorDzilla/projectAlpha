@@ -48,10 +48,12 @@ TransportConfig readTransportConfig(const std::filesystem::path& path) {
   const auto root = toml::parse_file(path.string());
   checkKeys(root, {"config_version", "problem", "parameters", "domain", "grid",
                    "initials", "boundaries", "solver", "output"});
+  const std::string type = section(root, "problem", {"type"})["type"].value_or("");
   if (root["config_version"].value_exact<std::int64_t>() != 1 ||
-      section(root, "problem", {"type"})["type"] != "linear_transport_1d")
+      (type != "linear_transport_1d" && type != "hopf_1d"))
     throw std::invalid_argument(
-        "Expected linear_transport_1d config_version 1");
+        "Expected linear_transport_1d or hopf_1d config_version 1");
+  const bool hopf = type == "hopf_1d";
   if (section(root, "boundaries", {"type"})["type"] != "periodic")
     throw std::invalid_argument("Expected periodic boundaries");
   const auto& domain = section(root, "domain", {"x", "t"});
@@ -60,14 +62,17 @@ TransportConfig readTransportConfig(const std::filesystem::path& path) {
   if (left != 0 || right != 1 || end < start || !std::isfinite(end - start))
     throw std::invalid_argument("Expected x=[0,1] and t_end >= t_start");
   TransportConfig config{};
+  config.hopf = hopf;
   config.start = start;
   config.end = end;
   config.profile = section(root, "initials", {"type"})["type"].value_or("");
-  if (config.profile != "sine" && config.profile != "composite")
-    throw std::invalid_argument("Expected sine or composite");
-  config.speed =
-      number(section(root, "parameters", {"speed"})["speed"], "speed");
-  const auto& solver = section(root, "solver", {"scheme", "limiter", "cfl"});
+  if (hopf ? config.profile != "hopf_sine"
+           : config.profile != "sine" && config.profile != "composite")
+    throw std::invalid_argument(hopf ? "Expected hopf_sine" : "Expected sine or composite");
+  // Для уравнения Хопфа скорость равна u и задаётся начальными данными.
+  config.speed = hopf ? 1.0
+      : number(section(root, "parameters", {"speed"})["speed"], "speed");
+  const auto& solver = section(root, "solver", {"scheme", "limiter", "cfl", "alternate"});
   config.cfl = number(solver["cfl"], "cfl");
   if (config.speed <= 0 || config.cfl <= 0 || config.cfl > 1)
     throw std::invalid_argument("Expected speed > 0 and CFL in (0,1]");
@@ -76,11 +81,39 @@ TransportConfig readTransportConfig(const std::filesystem::path& path) {
       {"lax_friedrichs", TransportScheme::LaxFriedrichs},
       {"lax_wendroff", TransportScheme::LaxWendroff},
       {"beam_warming", TransportScheme::BeamWarming},
-      {"tvd", TransportScheme::TVD}};
+      {"tvd", TransportScheme::TVD},
+      {"maccormack", TransportScheme::MacCormack}};
+  // Варианты §15б называются так же, как строки results/table.csv.
+  using reconstruction::SlopeLimit;
+  using reconstruction::SlopeStart;
+  const std::map<std::string, TransportSlopes> slopes{
+      {"lin_godunov", {SlopeStart::Zero, SlopeLimit::None}},
+      {"lin_minmod", {SlopeStart::Minmod, SlopeLimit::None}},
+      {"lin_vanleer", {SlopeStart::VanLeer, SlopeLimit::None}},
+      {"recon3", {SlopeStart::ThirdOrder, SlopeLimit::None}},
+      {"semenov_s0", {SlopeStart::Zero, SlopeLimit::Sequential}},
+      {"semenov_mm", {SlopeStart::Minmod, SlopeLimit::Sequential}},
+      {"semenov_vl", {SlopeStart::VanLeer, SlopeLimit::Sequential}},
+      {"semenov_sim", {SlopeStart::Minmod, SlopeLimit::Simultaneous}}};
   config.schemeName = solver["scheme"].value_or("");
-  if (!schemes.count(config.schemeName))
+  if (slopes.count(config.schemeName)) {
+    config.scheme = TransportScheme::Slopes;
+    config.slopes = slopes.at(config.schemeName);
+  } else if (!schemes.count(config.schemeName)) {
     throw std::invalid_argument("Unknown solver.scheme");
-  config.scheme = schemes.at(config.schemeName);
+  } else {
+    config.scheme = schemes.at(config.schemeName);
+  }
+  if (hopf && config.scheme != TransportScheme::Upwind &&
+      config.scheme != TransportScheme::MacCormack)
+    throw std::invalid_argument("hopf_1d supports upwind and maccormack");
+  if (solver.contains("alternate")) {
+    const auto value = solver["alternate"].value_exact<bool>();
+    if (!value) throw std::invalid_argument("Expected boolean solver.alternate");
+    if (config.scheme != TransportScheme::MacCormack)
+      throw std::invalid_argument("alternate requires maccormack");
+    config.alternate = *value;
+  }
   if (config.scheme == TransportScheme::TVD) {
     const std::map<std::string, TVDLimiter> limiters{
         {"minmod", TVDLimiter::Minmod},

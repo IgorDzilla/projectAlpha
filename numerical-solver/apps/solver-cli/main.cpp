@@ -55,8 +55,7 @@ int main(int argc, char** argv) {
         throw std::invalid_argument("Unknown or incomplete option: " + argument);
       }
     }
-    if (!config.grid && (options.history || options.slopeScale != 1 ||
-                        options.reconstruction != EulerReconstruction::Primitive))
+    if (!config.grid && (options.history || options.slopeScale != 1 || options.reconstruction))
       throw std::invalid_argument("History, slope scale and reconstruction require a finite-volume calculation");
     // В v4 есть [grid]: считаем средние по ячейкам шаг за шагом. В v3 сетки
     // расчёта нет: точное решение один раз выбирается в точках профиля.

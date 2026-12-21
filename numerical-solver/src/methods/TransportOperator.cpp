@@ -1,21 +1,30 @@
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <vector>
 
+#include "numerics/methods/ScalarMacCormack.hpp"
 #include "numerics/methods/TransportUpwind.hpp"
 #include "numerics/methods/fluxes/TransportFlux.hpp"
 
 TransportOperator1D::TransportOperator1D(const CartesianMesh<1>& mesh,
                                          TransportEquation1D model, double cfl,
                                          TransportScheme scheme,
-                                         TVDLimiter limiter)
+                                         TVDLimiter limiter,
+                                         TransportSlopes slopes,
+                                         bool alternate)
     : mesh_(mesh),
       model_(model),
       limit_(cfl * mesh.step()[0] / model.maxSignalSpeed()),
       scheme_(scheme),
-      limiter_(limiter) {
+      limiter_(limiter),
+      slopes_(slopes),
+      alternate_(alternate) {
   if (!(cfl > 0 && cfl <= 1) || !(limit_ > 0) || !std::isfinite(limit_))
     throw std::invalid_argument(
         "Transport requires CFL in (0,1] and a finite positive step");
+  if (scheme == TransportScheme::Slopes && !(model.speed() > 0))
+    throw std::invalid_argument("Slope transport scheme requires positive speed");
   if (mesh.cellCount() < (scheme == TransportScheme::Upwind ? 2u : 3u))
     throw std::invalid_argument("Too few cells for transport stencil");
 }
@@ -56,7 +65,26 @@ void TransportOperator1D::evaluateForStep(const State<1>& state, double dt,
   const auto prev = [n](std::size_t i) { return i == 0 ? n - 1 : i - 1; };
   const auto next = [n](std::size_t i) { return i + 1 == n ? 0 : i + 1; };
 
-  if (scheme_ == TransportScheme::TVD) {
+  if (scheme_ == TransportScheme::MacCormack) {
+    std::vector<double> values(n);
+    for (std::size_t i = 0; i < n; ++i) values[i] = u[i];
+    const auto rates0 = transport::macCormackRates(
+        values, [&](double v) { return model_.physicalFlux(v); }, dt, dx,
+        !(alternate_ && steps_ % 2 == 1));
+    ++steps_;
+    for (std::size_t i = 0; i < n; ++i) du[i] = rates0[i];
+  } else if (scheme_ == TransportScheme::Slopes) {
+    // (15б.3): u*_{i+1/2} = u_i + (1-C)/2 s_i — среднее части p, прошедшей грань.
+    std::vector<double> values(n);
+    for (std::size_t i = 0; i < n; ++i) values[i] = u[i];
+    const auto s = reconstruction::cellSlopes(values, slopes_.start, slopes_.limit, true);
+    ++reconstructions_;
+    totalPasses_ += s.passes;
+    maxPasses_ = std::max(maxPasses_, s.passes);
+    const auto face = [&](std::size_t i) { return u[i] + 0.5 * (1 - r) * s.values[i]; };
+    for (std::size_t i = 0; i < n; ++i)
+      du[i] = -(a / dx) * (face(i) - face(prev(i)));
+  } else if (scheme_ == TransportScheme::TVD) {
     // Один общий поток на периодическом стыке и на каждой внутренней грани.
     auto flux = [&](std::size_t i) {
       return transport::tvdFlux(model_, u[prev(i)], u[i], u[next(i)], r,

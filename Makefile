@@ -31,12 +31,15 @@ check-table:
 
 all: run
 	python3 process_results.py
+	python3 hw_series.py collect
 
 run: release
 	python3 zachet_table.py run
+	python3 hw_series.py calculate
 
 plot:
 	python3 process_results.py
+	python3 hw_series.py collect
 
 transport: release
 	OMP_NUM_THREADS=1 python3 zachet_table.py transport
@@ -47,3 +50,20 @@ check-zachet:
 
 check-head:
 	python3 check_zachet.py --head $(if $(MEMBERS),--members $(MEMBERS))
+
+.PHONY: hw-status hw-run hw-plot hw-drafts
+hw-status:
+	python3 hw_series.py status
+
+hw-run: release
+	OMP_NUM_THREADS=1 python3 hw_series.py run $(if $(HW),--hw $(HW))
+
+hw-plot:
+	python3 hw_series.py collect $(if $(HW),--hw $(HW))
+
+hw-drafts:
+	mkdir -p build/hw
+	@set -e; for name in eno3 weno5 semenov maccormack; do \
+		xelatex -interaction=nonstopmode -halt-on-error -output-directory=build/hw hw/$$name.tex > build/hw/$$name.stdout || { tail -25 build/hw/$$name.stdout; exit 1; }; \
+		echo build/hw/$$name.pdf; \
+	done
