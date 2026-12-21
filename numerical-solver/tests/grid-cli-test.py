@@ -91,3 +91,32 @@ with tempfile.TemporaryDirectory() as temp:
     error = sum(abs(final[i] - mean_density(i, .25)) for i in range(25)) / 25
     meta = dict(line.split("=", 1) for line in (root / "entropy" / "run.txt").read_text().splitlines())
     assert math.isclose(float(meta["epsilon_n"]), error, abs_tol=1e-12)
+
+    # Зачётный TOML v4, короткие имена и обратная совместимость.
+    exam = (fixture.parent / "zachet_sod.toml").read_text()
+    for short, full in zip(("gk", "gkr"), schemes[1:]):
+        result = run(exam.replace('"gkr"', f'"{short}"'), short)
+        assert result.returncode == 0, result.stderr
+        meta = dict(line.split("=", 1) for line in (root/short/"run.txt").read_text().splitlines())
+        assert meta["scheme"] == full and meta["flux"] == "exact"
+    assert "flux=exact" in (root/"godunov"/"run.txt").read_text()
+
+    def reject(original, replacement, field, anchor=None):
+        assert original in exam
+        text = exam.replace(original, replacement, 1)
+        line = text[:text.index(anchor or replacement)].count("\n") + 1
+        result = run(text, "rejected")
+        assert result.returncode != 0 and not (root/"rejected").exists()
+        assert f"line {line}:" in result.stderr and field in result.stderr, result.stderr
+
+    reject('flux = "exact"', 'flux = "unknown_flux"', "solver.flux")
+    reject('flux = "exact"', 'flux = 42', "solver.flux")
+    reject('flux = "exact"', 'fluz = "exact"', "solver.fluz")
+    reject('scheme = "gkr"', '', "solver.scheme", "[solver]")
+    reject('scheme = "gkr"', 'scheme = "oops"', "solver.scheme")
+    reject('type = "sod"', 'type = "unknown"', "initials.type")
+    reject("cells = 200", "cells = 0", "grid.cells")
+    reject("gamma = 1.4", "gamma = 1.0", "parameters.gamma")
+    reject("cfl = 0.8", "cfl = nan", "solver.cfl")
+    reject("t = [0.0, 0.2]", "t = [0.0, -1.0]", "domain.t")
+    reject('type = "transmissive"', 'type = "bad"', "boundaries.left.type")

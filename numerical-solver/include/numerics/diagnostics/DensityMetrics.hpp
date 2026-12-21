@@ -14,6 +14,7 @@ struct DensityMetrics {
   double epsilonN;
   double tvNumerical;
   double tvExact;
+  double linf;
   /*
    * Возвращает избыток полной вариации численного профиля над точным.
    */

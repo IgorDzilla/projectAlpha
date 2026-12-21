@@ -34,7 +34,13 @@ compile_commands.json
 /numerical-solver/check-euler-output
 
 # Выход расчётов и тестов. Входные TOML в configs остаются в Git.
-results/
+/results/*
+!/results/table.csv
+!/results/compare/
+/results/compare/*
+!/results/compare/*.png
+!/results/compare/*.csv
+**/*/results/
 cli-test-results/
 config-test-results/
 

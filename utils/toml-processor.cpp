@@ -35,10 +35,10 @@ void check_keys(const toml::table &table, const std::string &section,
  * Находит обязательное поле и сообщает его имя при отсутствии.
  */
 const toml::node &required(const toml::table &table, std::string_view key,
-                           const std::string &section) {
+                           std::string_view section) {
   const auto *node = table.get(key);
   if (!node)
-    fail(section, std::string(key) + ": missing required field");
+    fail(std::string(section), std::string(key) + ": missing required field");
   return *node;
 }
 
@@ -46,10 +46,10 @@ const toml::node &required(const toml::table &table, std::string_view key,
  * Читает обязательную вложенную таблицу TOML.
  */
 const toml::table &subtable(const toml::table &table, std::string_view key,
-                            const std::string &section) {
+                            std::string_view section) {
   const auto *result = required(table, key, section).as_table();
   if (!result)
-    fail(section, std::string(key) + ": expected table");
+    fail(std::string(section), std::string(key) + ": expected table");
   return *result;
 }
 

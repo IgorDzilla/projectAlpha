@@ -1,6 +1,15 @@
 cmake_minimum_required(VERSION 3.16)
 project(numerical_solver LANGUAGES CXX)
 
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(MSVC)
+  add_compile_options(/W4)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  add_compile_options(-Wall -Wextra)
+endif()
+
 # Численное ядро: не читает TOML и не содержит main(). Его используют все CLI.
 add_library(numerics STATIC
   src/diagnostics/CrossMetrics.cpp

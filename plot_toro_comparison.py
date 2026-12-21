@@ -3,10 +3,10 @@ import argparse
 import csv
 from math import log2
 from pathlib import Path
-import subprocess
 import tomllib
 
-from plot_toro import LABELS, SCHEME_NAMES, TITLES, PdfPages, plt, read_case
+from solver_run import config_text, run
+from plot_toro import LABELS, SCHEME_NAMES, TITLES, PdfPages, order_plot, plt, read_case
 
 ROOT = Path(__file__).resolve().parent
 SCHEMES = tuple(SCHEME_NAMES)
@@ -17,59 +17,6 @@ SIZES = (100, 200, 400, 800, 1600)
 TESTS = range(1, 6)
 METRICS = ("final_time", "epsilon_n", "tv_numerical", "tv_exact", "tv_plus",
            "replacements", "status", "error")
-
-
-def config_text(problem, count, scheme=None, cfl=None):
-    """Создаёт TOML для точного профиля или сеточного расчёта задачи Торо."""
-    domain, initial = problem["domain"], problem["initials"]
-    count_key = "cells" if scheme else "points"
-    method = "finite_volume" if scheme else "exact_riemann"
-    text = f"""config_version = {4 if scheme else 3}
-[problem]
-type = "euler_1d"
-[parameters]
-gamma = {problem["parameters"]["gamma"]}
-[domain]
-x = {domain["x"]}
-t = {domain["t"]}
-[grid]
-{count_key} = {count}
-[initials]
-type = "{initial['type']}"
-"""
-    if initial["type"] == "riemann":
-        text += f'discontinuity = {initial["discontinuity"]}\n'
-        for side in ("left", "right"):
-            text += f"\n[initials.{side}]\n"
-            for key, value in initial[side].items():
-                text += f"{key} = {value}\n"
-    if scheme:
-        for side in ("left", "right"):
-            boundary = problem.get("boundaries", {}).get(side, {}).get("type", "transmissive")
-            text += f'\n[boundaries.{side}]\ntype = "{boundary}"\n'
-    text += f'\n[solver]\nmethod = "{method}"\n'
-    if scheme:
-        text += f'scheme = "{scheme}"\ncfl = {cfl}\n'
-    if problem["solver"].get("exact"):
-        text += "\n[solver.exact]\n"
-        for key, value in problem["solver"]["exact"].items():
-            text += f"{key} = {value}\n"
-    return text
-
-
-def run(cli, config, directory):
-    directory.parent.mkdir(parents=True, exist_ok=True)
-    path = directory.parent / f"{directory.name}.toml"
-    path.write_text(config, encoding="utf-8")
-    result = subprocess.run([cli, path, "--output-dir", directory], capture_output=True, text=True)
-    metadata = directory / "run.txt"
-    meta = dict(line.split("=", 1) for line in metadata.read_text().splitlines()) if metadata.exists() else {}
-    if result.returncode:
-        error = result.stderr.strip()
-        meta["error"] = meta.get("error") or error
-        if not meta.get("status") or "basic_ios" in error or "iostream" in error:
-            meta["status"] = "input_or_io_error"
-    return meta
 
 
 def numerical(cli, directory, problem, scheme, cells, cfl):
@@ -87,7 +34,7 @@ def exact(cli, directory, problem, points=4000):
 
 def save_table(path, rows, fields=None):
     with path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=fields or list(rows[0]))
+        writer = csv.DictWriter(stream, fieldnames=fields or list(rows[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
@@ -359,6 +306,7 @@ def part42(cli, _problems, output):
     axes[0].legend(fontsize=8)
     profile_axes[0].set_ylabel("ρчисл − ρ̄точн")
     profile_fig.suptitle("Локальная ошибка при N = 400, CFL = 0,5")
+    save_plot(order_plot(rows, sizes), output / "order.png")
     save_table(output / "convergence.csv", rows)
     save_plot(fig, output / "convergence.png")
     save_plot(profile_fig, output / "local-error.png")

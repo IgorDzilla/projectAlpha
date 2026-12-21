@@ -114,6 +114,8 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
     throw std::invalid_argument("--history requires an output directory");
   // Сетка должна жить дольше всех объектов, которые хранят ссылку на неё.
   const auto& grid = c.grid.value();
+  if (grid.flux != "exact")
+    throw std::invalid_argument("Unsupported solver.flux: " + grid.flux);
   const CartesianMesh<1> mesh({c.xMin}, {(c.xMax - c.xMin) / grid.cells},
                               {grid.cells});
   const auto boundary = grid.boundary == "periodic"
@@ -148,7 +150,7 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
     meta.open(c.output->directory / "run.txt");
     meta << std::setprecision(17)
          << "model=euler_1d\nmethod=finite_volume\nrepresentation=cell_averages\n"
-         << "scheme=" << grid.scheme << "\nlimiter=" << (grid.scheme == "godunov" ? "none" : "minmod")
+         << "scheme=" << grid.scheme << "\nflux=" << grid.flux << "\nlimiter=" << (grid.scheme == "godunov" ? "none" : "minmod")
          << "\nreconstruction=" << (grid.scheme == "godunov" ? "constant" :
              std::string(reconstructionName(options.reconstruction)) + "_linear")
          << "\ncells=" << grid.cells << "\ncfl=" << grid.cfl << "\nboundary=" << grid.boundary
@@ -237,7 +239,7 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
     }
     if (writer) {
       if (metrics)
-        meta << "epsilon_n=" << metrics->epsilonN << "\ntv_numerical=" << metrics->tvNumerical
+        meta << "epsilon_n=" << metrics->epsilonN << "\nlinf=" << metrics->linf << "\ntv_numerical=" << metrics->tvNumerical
              << "\ntv_exact=" << metrics->tvExact << "\ntv_plus=" << metrics->tvPlus() << '\n';
       else
         meta << "density_metrics=unavailable_periodic_riemann_reference\n";

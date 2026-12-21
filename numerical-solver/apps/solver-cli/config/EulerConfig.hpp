@@ -18,6 +18,7 @@ struct EulerGridConfig {
   double cfl;
   std::string scheme;
   std::string boundary;
+  std::string flux = "exact";
 };
 struct EulerConfig {
   double gamma = 1.4;

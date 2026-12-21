@@ -152,6 +152,7 @@ void densityMetricsTest() {
   density[0]=2.8; density[1]=2.1; density[2]=1.2; density[3]=1.2;
   const auto m=compareDensity(density,reference);
   near(m.epsilonN,0.175,"mean absolute density error");
+  near(m.linf,0.2,"maximum absolute density error");
   near(m.tvNumerical,1.6,"numerical variation");
   near(m.tvExact,2,"reference variation");
   near(m.tvPlus(),-0.4,"signed excess variation");

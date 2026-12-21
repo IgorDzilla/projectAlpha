@@ -1,0 +1,71 @@
+import csv
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import zachet_table as table
+
+
+class TableTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "table.csv"
+        self.row = dict(zip(table.FIELDS, ("gkr", "exact", "sod", 200, .8, .2, .01, .1, .02, 50, "")))
+
+    def write(self, *rows):
+        with self.path.open("w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=table.FIELDS)
+            writer.writeheader()
+            writer.writerows(rows)
+
+    def test_invalid(self):
+        for key, value in (("L1", "nan"), ("Linf", -1), ("N", 0), ("steps", 1.5),
+                           ("cpu_s", 0), ("flux", "unknown"), ("CFL", "inf"),
+                           ("test", "lin_sine")):
+            with self.subTest(key=key):
+                self.write({**self.row, key: value})
+                with self.assertRaises(ValueError):
+                    table.read_table(self.path)
+
+    def test_missing_and_duplicate(self):
+        self.write(self.row)
+        with self.assertRaisesRegex(ValueError, "Пропущен"):
+            table.check_current(table.read_table(self.path))
+        self.write(self.row, dict(self.row, CFL="0.80"))
+        with self.assertRaisesRegex(ValueError, "повтор"):
+            table.read_table(self.path)
+
+    def test_preserve_other_runs(self):
+        self.write(self.row, dict(self.row, flux="hllc"))
+        with patch.object(table, "collect", return_value=[dict(self.row, steps=51)]):
+            table.update(self.path)
+            table.update(self.path)
+        self.assertEqual({r["flux"]: r["steps"] for r in table.read_table(self.path).values()},
+                         {"exact": "51", "hllc": "50"})
+        original = self.path.read_bytes()
+        with patch.object(table, "collect", return_value=[dict(self.row, cpu_s=0)]):
+            with self.assertRaises(ValueError):
+                table.update(self.path)
+        self.assertEqual(self.path.read_bytes(), original)
+
+
+@unittest.skipUnless((table.ROOT / "build/solver-cli").exists(), "сначала выполните make build")
+class NamedProblems(unittest.TestCase):
+    def test_profiles_match_explicit_inputs(self):
+        # Сравниваем встроенные начальные данные с отдельным описанием серий.
+        with tempfile.TemporaryDirectory() as tmp:
+            for test in table.SIZES:
+                with self.subTest(test=test):
+                    data = table.problem(test)
+                    profiles = []
+                    for mode in ("explicit", "named"):
+                        if mode == "named":
+                            data["initials"] = {"type": test}
+                        folder = Path(tmp) / test / mode
+                        text = table.config_text(data, 100, "godunov", .4)
+                        self.assertIn('flux = "exact"', text)
+                        table.calculate_case(folder, text)
+                        profiles.append((folder / "solution.csv").read_bytes())
+                    self.assertEqual(*profiles)

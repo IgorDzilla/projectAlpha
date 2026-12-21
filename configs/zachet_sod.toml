@@ -1,0 +1,30 @@
+# Зачётная задача Сода (§ 6.2). В отличие от практики, t_end = 0.2.
+config_version = 4
+
+[problem]
+type = "euler_1d"
+
+[parameters]
+gamma = 1.4
+
+[domain]
+x = [0.0, 1.0]
+t = [0.0, 0.2]
+
+[grid]
+cells = 200
+
+[initials]
+type = "sod"
+
+[boundaries.left]
+type = "transmissive"
+
+[boundaries.right]
+type = "transmissive"
+
+[solver]
+method = "finite_volume"
+scheme = "gkr"
+flux = "exact"
+cfl = 0.8
