@@ -53,6 +53,7 @@ void CavityStepper::validate(const State<2>& s, const char* stage) const {
                                "), t=" + std::to_string(current_.time()));
 }
 
+// CHECK: CFL_2D
 double CavityStepper::timeStep() const {
   const double x = 1 / mesh_.step()[0], y = 1 / mesh_.step()[1], hInv = std::hypot(x, y);
   const auto& r = current_.component(0);

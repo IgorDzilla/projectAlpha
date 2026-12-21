@@ -101,9 +101,9 @@ void FiniteVolume::evaluateForStep(const State<1>& state, double dt, State<1>::F
   std::vector<EulerPrimitiveState> padded(n + 2 * g);
   for (std::size_t i = 0; i < n; ++i)
     padded[i+g] = gas_.toPrimitive(eulerCell(state, i));
-  // CHECK: BOUNDARY
   // Периодическая граница берёт противоположный край, свободная — ближайшую ячейку,
   // стенка — зеркальную ячейку с обратной скоростью.
+  // CHECK: BOUNDARY
   for (std::size_t k = 0; k < g; ++k) {
     auto& left = padded[g-1-k];
     auto& right = padded[n+g+k];

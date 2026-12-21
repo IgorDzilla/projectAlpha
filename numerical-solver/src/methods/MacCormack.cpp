@@ -120,9 +120,9 @@ void MacCormackEuler::evaluateForStep(const State<1>& state, double dt,
     const auto& node = forward ? f[k+1] : f[k];
     for (std::size_t m = 0; m < 3; ++m) face[j][m] = 0.5 * (node[m] + fstar[m]);
   }
-  // CHECK: MACCORMACK_VISC
   // Датчик давления (23.17) и вязкий поток d_{k+1/2} = eps (U_{k+1} - U_k) (23.18).
   // В форме потока он входит как -(dx/dt) d, поэтому консервативность сохраняется.
+  // CHECK: MACCORMACK_VISC
   if (kappa_ > 0) {
     const auto sensor = [&](std::size_t k) {
       const double a = w[k-1].pressure, b = w[k].pressure, c = w[k+1].pressure;
