@@ -1,0 +1,135 @@
+"""Постобработка зачётных серий без запуска solver-cli."""
+import math
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+import zachet_table as z
+
+os.environ.setdefault("MPLCONFIGDIR", str(z.ROOT / "build/matplotlib"))
+from plot_toro_comparison import LABELS, plt, read_case, save_table, smear
+
+NAMES = {"godunov": "Годунов", "gk": "ГК", "gkr": "ГКР"}
+COLORS = {"godunov": "#006DAC", "gk": "#C45512", "gkr": "#00836B"}
+STYLES = {"godunov": "-", "gk": "--", "gkr": "-."}
+TITLES = {"sod": "Задача Сода", "smooth": "Гладкая волна",
+          **{f"toro{i}": f"Торо {i}" for i in range(1, 6)}}
+
+
+def save(fig, path):
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+
+
+def profiles(out, test, n, cases, reference):
+    fig, axes = plt.subplots(3, 1, sharex=True, figsize=(9, 7))
+    fig.suptitle(f"{TITLES[test]}   ·   N = {n}   ·   t = {reference.times[-1]:g}",
+                 y=.99, weight="bold")
+    for ax, field in zip(axes, ("density", "velocity", "pressure")):
+        ax.plot(reference.x, reference.values[field][-1], color="#202737",
+                lw=2.2, label="Точное решение")
+        for scheme in z.METHODS:
+            case = cases[scheme, test, n]
+            ax.plot(case.x, case.values[field][-1], STYLES[scheme], color=COLORS[scheme],
+                    lw=1.5, label=NAMES[scheme])
+        ax.set_ylabel(LABELS[field])
+        ax.set_xlim(0, 1)
+        ax.grid(alpha=.2)
+    axes[-1].set_xlabel("Координата x")
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="upper center",
+               bbox_to_anchor=(.5, .953), ncol=4, frameon=False)
+    fig.subplots_adjust(top=.88, hspace=.12)
+    save(fig, out / f"profiles_{test}_{n}.png")
+
+
+def comparison(out, rows, test, time_axis):
+    fig, ax = plt.subplots(figsize=(8, 5))
+    orders = []
+    for index, scheme in enumerate(z.METHODS):
+        marker = "os^DvPX"[index % 7]
+        points = [rows[scheme, test, n] for n in z.SIZES[test]]
+        sizes = [r["N"] for r in points]
+        errors = [r["L1"] for r in points]
+        times = [float(r["cpu_s"]) for r in points]
+        if min(errors) <= 0:
+            raise ValueError(f"{scheme} {test}: для логарифма требуется L1 > 0")
+        p = [math.log(a/b) / math.log(m/n) for a, b, n, m in
+             zip(errors, errors[1:], sizes, sizes[1:])]
+        mean = sum(p) / len(p)
+        orders.append(dict(test=test, scheme=scheme, mean_order=mean, last_order=p[-1]))
+        label = NAMES[scheme]
+        if not time_axis:
+            label += f"   p = {p[-1]:.2f}" if test == "smooth" else f"   средний p = {mean:.2f}"
+        ax.loglog(times if time_axis else sizes, errors, marker=marker,
+                  color=COLORS[scheme], label=label, lw=2, ms=6)
+    if not time_axis:
+        ax.set_xticks(z.SIZES[test], labels=z.SIZES[test])
+        ax.tick_params(axis="x", which="minor", labelbottom=False)
+    ax.set_xlabel("Время интегрирования, с" if time_axis else "Число ячеек N")
+    ax.set_ylabel("Ошибка плотности L₁")
+    title = "Погрешность и время" if time_axis else "Сходимость"
+    ax.set_title(f"{title}   ·   {TITLES[test]}", weight="bold", pad=12)
+    ax.legend(frameon=False)
+    ax.grid(which="both", alpha=.2)
+    prefix = "work_precision" if time_axis else "convergence"
+    save(fig, out / f"{prefix}_{test}.png")
+    return orders
+
+
+def render(out, fresh):
+    rows = {(r["scheme"], r["test"], r["N"]): r for r in fresh}
+    cases = {}
+    for scheme, test, n in rows:
+        cases[scheme, test, n] = read_case(z.RAW / scheme / test / str(n))
+    widths = []
+    for test in z.RIEMANN:
+        path = z.RAW / "exact" / test
+        if path.with_suffix(".toml").read_text() != z.config_text(z.problem(test), z.REFERENCE_POINTS):
+            raise ValueError(f"{test}: параметры эталона изменились. Повторите make run")
+        reference = read_case(path)
+        if not reference.direct_exact or reference.times[-1] != z.RIEMANN[test][1]:
+            raise ValueError(f"{test}: неверный эталон")
+        for n in ((200,) if test == "sod" else z.SIZES[test]):
+            profiles(out, test, n, cases, reference)
+        if test == "sod":
+            for scheme in z.METHODS:
+                for name, position, band in smear(cases[scheme, test, 200], reference):
+                    width = band[1] - band[0] if band else None
+                    widths.append(dict(scheme=scheme, wave=name, x=position, width=width,
+                                       cells=width * 200 if band else None))
+    save_table(out / "sod_widths.csv", widths)
+    orders = []
+    for test in ("smooth", "sod"):
+        orders.extend(comparison(out, rows, test, False))
+        comparison(out, rows, test, True)
+    save_table(out / "orders.csv", orders)
+
+
+def main():
+    results = z.TABLE.parent
+    if not z.RAW.is_dir():
+        raise SystemExit("Нет исходных расчётов. Выполните make run")
+    # Проверяем весь комплект до замены прошлой таблицы и рисунков.
+    with tempfile.TemporaryDirectory(dir=results) as tmp:
+        stage = Path(tmp)
+        table = stage / "table.csv"
+        if z.TABLE.exists():
+            shutil.copyfile(z.TABLE, table)
+        fresh = list(z.collect())
+        z.update(table, fresh)
+        z.check_current(z.read_table(table))
+        out = stage / "compare"
+        out.mkdir()
+        render(out, fresh)
+        target = results / "compare"
+        target.mkdir(exist_ok=True)
+        count = len(list(out.glob("*.png")))
+        for file in out.iterdir():
+            file.replace(target / file.name)
+        table.replace(z.TABLE)
+        print(f"Обновлено строк: {len(fresh)}. Рисунков: {count}. Каталог: {target}")
+
+
+if __name__ == "__main__":
+    main()

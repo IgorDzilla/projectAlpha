@@ -389,6 +389,25 @@ def render(cases, output):
     print(f"Готово: {output.resolve()}")
 
 
+def order_plot(rows, sizes):
+    """Наблюдаемый порядок для соседних сеток энтропийной волны."""
+    fig, axes = plt.subplots(1, 3, figsize=(13, 4), sharey=True, layout="constrained")
+    for scheme, ax in zip(SCHEME_NAMES, axes):
+        for cfl, marker in ((.3, "o"), (.5, "s"), (.9, "^")):
+            series = [row for row in rows if row["scheme"] == scheme and row["cfl"] == cfl]
+            orders = [float(row["order_to_2n"]) if row["order_to_2n"] != "" else np.nan
+                      for row in series[:-1]]
+            ax.semilogx(sizes[:-1], orders, base=2, marker=marker, label=f"CFL={cfl:g}")
+        for expected in (1, 2):
+            ax.axhline(expected, color=".6", ls=":", zorder=0)
+        ax.set(title=SCHEME_NAMES[scheme], xlabel="N (сетка пары N → 2N)",
+               xticks=sizes[:-1], xticklabels=sizes[:-1])
+        ax.grid(axis="y", alpha=.2)
+    axes[0].set_ylabel("Наблюдаемый порядок pN")
+    axes[0].legend(fontsize=8)
+    return fig
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results", type=Path)
