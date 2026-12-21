@@ -2,11 +2,15 @@
 import argparse
 import csv
 import math
+import os
+import shutil
+import timing
 from pathlib import Path
 import tempfile
 import tomllib
 
 import transport_series as linear
+from scripts import run_cross as cross
 from solver_run import config_text, run
 
 ROOT = Path(__file__).resolve().parent
@@ -64,15 +68,18 @@ def calculate_case(folder, config, cli="solver-cli"):
     # CLI требует пустой каталог. Заменяем только выходные файлы успешного запуска.
     with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
         output = Path(tmp) / folder.name
-        meta = run(ROOT / "build" / cli, config, output)
+        meta = run(ROOT / "build" / cli, config, output, env={**os.environ, **timing.LIMITS})
         if meta.get("status") != "complete" or meta.get("error"):
             raise ValueError(f"{folder}: {meta.get('error', meta.get('status'))}")
+        if cli == "transport-cli" or meta.get("method") == "finite_volume":
+            timing.validate_run(meta, folder)
         files = ["solution.csv", "run.txt"]
         if cli == "transport-cli":
             files.append("history.csv")
         for name in files:
             (output / name).replace(folder / name)
         output.with_suffix(".toml").replace(folder.with_suffix(".toml"))
+        return meta
 
 
 def calculate_transport():
@@ -92,18 +99,36 @@ def calculate():
     # При сбое между запусками не смешиваем старые и новые результаты.
     marker = RAW / ".incomplete"
     marker.touch()
+    count = 0
     for scheme, internal, test, n, cfl in series():
-        calculate_case(RAW / scheme / test / str(n), config_text(problem(test), n, internal, cfl))
+        meta = calculate_case(RAW / scheme / test / str(n), config_text(problem(test), n, internal, cfl))
+        count += 1
+    machine = timing.describe(ROOT / "build", meta, count, len(list(linear.series())),
+                              len(cross.CASES)*len(cross.VISCOSITY)*len(cross.FORMS))
     for test in RIEMANN:
         calculate_case(RAW / "exact" / test, config_text(problem(test), REFERENCE_POINTS))
     calculate_transport()
+    cross.series(RAW / "cross", cli=ROOT / "build/cross-cli")
+    print("Крест: 24 расчёта, 8 основных строк")
+    (RAW / "machine.txt").write_text(machine)
     marker.unlink()
     print(f"Расчётов газа: {sum(1 for _ in series())}, точных профилей: {len(RIEMANN)}")
 
 
-def collect():
+def check_machine(path):
+    machine = timing.read_machine(path)
+    counts = {"gas_runs": len(list(series())), "transport_runs": len(list(linear.series())),
+              "cross_runs": len(cross.CASES)*len(cross.VISCOSITY)*len(cross.FORMS)}
+    counts["runs"] = sum(counts.values())
+    if any(int(machine.get(key, 0)) != count for key, count in counts.items()):
+        raise ValueError("Изменился состав серии. Повторите make all")
+    return machine
+
+
+def collect(cross_output=None):
     if (RAW / ".incomplete").exists():
         raise ValueError("Серия прервана. Повторите make run")
+    machine = check_machine(RAW / "machine.txt")
     for scheme, internal, test, n, cfl in series():
         folder = RAW / scheme / test / str(n)
         expected = config_text(problem(test), n, internal, cfl)
@@ -113,17 +138,20 @@ def collect():
         if actual != tomllib.loads(expected):
             raise ValueError(f"Изменились параметры {folder}, повторите расчёт")
         meta = dict(line.split("=", 1) for line in (folder / "run.txt").read_text().splitlines())
+        if timing.validate_run(meta, folder) != machine["thread_check"]:
+            raise ValueError(f"{folder}: условия замера отличаются от machine.txt")
         end = problem(test)["domain"]["t"][1]
         if (meta["status"] != "complete" or meta["scheme"] != internal
                 or meta.get("flux", "exact") != "exact"
                 or int(meta["cells"]) != n or float(meta["cfl"]) != cfl
-                or float(meta["final_time"]) != end or meta["timing_includes_history"] != "0"):
+                or float(meta["final_time"]) != end or meta["compiler"] != machine["compiler"]):
             raise ValueError(f"Несоответствие параметров или незавершённый расчёт {folder}")
         length = float(meta["x_max"]) - float(meta["x_min"])
         yield dict(zip(FIELDS, (scheme, "exact", test, n, cfl, end,
                                length * float(meta["epsilon_n"]), meta["linf"],
                                meta["integration_seconds"], meta["accepted_steps"], "")))
-    yield from linear.collect(RAW / "linear")
+    yield from linear.collect(RAW / "linear", machine)
+    yield from cross.series(RAW / "cross", machine=machine, out=cross_output)
 
 def read_table(path):
     rows = {}
@@ -198,6 +226,11 @@ def check_current(rows):
         if order < minimum:
             raise ValueError(f"{scheme}: порядок ниже порога")
     linear.check(rows)
+    for case, (end, *_) in cross.CASES.items():
+        for mode in cross.VISCOSITY:
+            if not any((s, f, t, n, time) == ("cross_"+mode, "none", case, 200, end)
+                       for s, f, t, n, _, time in rows):
+                raise ValueError(f"Нет расчёта креста {case} {mode}")
     missing = EULER - {r["scheme"] for r in rows.values() if r["test"] == "smooth" and r["N"] == "160"}
     if missing:
         print("Ещё нужны для 6.1 на N=160:", ", ".join(sorted(missing)))
@@ -213,7 +246,11 @@ if __name__ == "__main__":
         calculate()
     if args.action in ("collect", "all"):
         update(TABLE)
+        destination = TABLE.parent / "compare"
+        destination.mkdir(exist_ok=True)
+        shutil.copyfile(RAW / "machine.txt", destination / "machine.txt")
     if args.action not in ("run", "transport"):
+        check_machine(TABLE.parent / "compare/machine.txt")
         rows = read_table(TABLE)
         print(f"Формат верен, расчётов: {len(rows)}")
         check_current(rows)

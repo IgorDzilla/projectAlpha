@@ -69,3 +69,20 @@ class NamedProblems(unittest.TestCase):
                         table.calculate_case(folder, text)
                         profiles.append((folder / "solution.csv").read_bytes())
                     self.assertEqual(*profiles)
+
+
+class TimingTests(unittest.TestCase):
+    def test_reject_invalid_measurements(self):
+        valid = dict(build_type="Release", compiler="GNU", threads_before="1",
+                     threads_after="1", integration_seconds="0.01", timing_includes_history="0")
+        table.timing.validate_run(valid, "case")
+        for key, value in (("build_type", "Debug"), ("threads_after", "2"),
+                           ("threads_before", "0"), ("timing_includes_history", "1"),
+                           ("integration_seconds", "nan"), ("integration_seconds", "0")):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                table.timing.validate_run({**valid, key: value}, "case")
+
+    def test_missing_machine(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ValueError, "machine.txt"):
+                table.timing.read_machine(Path(tmp) / "machine.txt")

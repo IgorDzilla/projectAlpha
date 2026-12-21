@@ -1,3 +1,4 @@
+#include "../RunTiming.hpp"
 #include "FiniteVolumeRun.hpp"
 
 #include <chrono>
@@ -206,13 +207,16 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
         }
       };
     }
+    const int threadsBefore = writer ? timing::processThreads() : 0;
     const auto start = std::chrono::steady_clock::now();
     // run() сам подбирает dt по CFL и повторяет шаги до точного c.tEnd.
     solver.run(c.tEnd,observer);
     const auto finishTime = std::chrono::steady_clock::now();
     integrationSeconds = std::chrono::duration<double>(finishTime - start).count();
     if (writer) {
+      const int threadsAfter = timing::processThreads();
       saveLayer(solver.state());
+      timing::report(meta, threadsBefore, threadsAfter);
       meta << "integration_seconds=" << integrationSeconds << '\n';
     }
   } catch (const std::exception& e) {

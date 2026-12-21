@@ -33,7 +33,7 @@ all: run
 	python3 process_results.py
 
 run: release
-	OMP_NUM_THREADS=1 python3 zachet_table.py run
+	python3 zachet_table.py run
 
 plot:
 	python3 process_results.py
@@ -41,3 +41,9 @@ plot:
 transport: release
 	OMP_NUM_THREADS=1 python3 zachet_table.py transport
 	python3 process_results.py --transport-only
+.PHONY: check-zachet check-head
+check-zachet:
+	python3 check_zachet.py $(if $(MEMBERS),--members $(MEMBERS))
+
+check-head:
+	python3 check_zachet.py --head $(if $(MEMBERS),--members $(MEMBERS))

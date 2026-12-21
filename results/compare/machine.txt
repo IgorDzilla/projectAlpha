@@ -1,0 +1,23 @@
+measured_at=2026-12-21T18:45:24+03:00
+os=Linux-7.0.0-44-generic-x86_64-with-glibc2.39
+architecture=x86_64
+cpu=Intel(R) Core(TM) Ultra 7 155H
+logical_cpus=22
+compiler=GNU 13.3.0
+build_type=Release
+timer=std::chrono::steady_clock (seconds)
+scope=time loop including in-memory diagnostics; no file I/O or reference metrics
+runs=137
+gas_runs=57
+transport_runs=56
+cross_runs=24
+repeats_per_case=1
+threads=1
+thread_check=/proc/self/status before and after each time loop
+OMP_NUM_THREADS=1
+OMP_THREAD_LIMIT=1
+OPENBLAS_NUM_THREADS=1
+MKL_NUM_THREADS=1
+BLIS_NUM_THREADS=1
+cxx_flags=-O3 -DNDEBUG -std=c++17 -Wall -Wextra
+memory=32334496 kB

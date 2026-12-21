@@ -24,18 +24,41 @@ class ProcessingTests(unittest.TestCase):
             shutil.copytree(z.RAW, raw)
             with (patch.object(z, "ROOT", Path(tmp)), patch.object(z, "RAW", raw),
                   patch.object(z, "TABLE", results / "table.csv"),
+                  patch.object(z.cross, "run", side_effect=AssertionError("повторный запуск cross-cli")),
                   patch.object(z, "run", side_effect=AssertionError("повторный запуск CLI"))):
                 shutil.copytree(Path(__file__).parent / "configs", Path(tmp) / "configs")
                 post.main()
-                self.assertEqual(len(z.read_table(z.TABLE)), len(list(z.series())) + 72)
+                self.assertEqual(len(z.read_table(z.TABLE)), len(list(z.series())) + 72 + 8)
                 linear = results / "linear"
                 self.assertEqual(len(list(linear.glob("*.png"))), 4)
                 self.assertEqual(len((linear / "orders.csv").read_text().splitlines()), 41)
                 out = results / "compare"
                 self.assertEqual(len(list(out.glob("*.png"))), 15)
+                self.assertEqual((out / "machine.txt").read_bytes(), (raw / "machine.txt").read_bytes())
                 for name in ("orders.csv", "sod_widths.csv"):
                     self.assertEqual(len((out / name).read_text().splitlines()), 7)
-                before = {p: p.read_bytes() for p in [z.TABLE, *out.iterdir(), *linear.iterdir()]}
+                cross = results / "cross"
+                self.assertEqual(len(z.read_table(cross / "table.csv")), 8)
+                self.assertEqual(len((cross / "energy_balance.csv").read_text().splitlines()), 25)
+                for file in ("energy_balance.png", "sod_profiles.png", "toro3_profiles.png"):
+                    self.assertTrue((cross / file).is_file())
+                before = {p: p.read_bytes() for p in [z.TABLE, *out.iterdir(), *linear.iterdir(), *cross.iterdir()]}
+                for path in (raw / "linear/upwind/sine/20/run.txt",
+                             next((raw / "cross/raw/sod/q2").glob("*/weighted/timing.txt"))):
+                    original = path.read_text()
+                    path.write_text(original.replace("threads_after=", "threads_after=9"))
+                    with self.assertRaisesRegex(ValueError, "поток"):
+                        post.main()
+                    path.write_text(original)
+                machine = raw / "machine.txt"
+                original = machine.read_text()
+                machine.write_text(original.replace("cross_runs=24", "cross_runs=23"))
+                with self.assertRaisesRegex(ValueError, "состав серии"):
+                    post.main()
+                machine.write_text(original)
+                next((raw / "cross/raw/toro3/q12").glob("*/total/summary.csv")).unlink()
+                with self.assertRaises(FileNotFoundError):
+                    post.main()
                 (raw / "godunov/smooth/20/solution.csv").unlink()
                 with self.assertRaises(FileNotFoundError):
                     post.main()

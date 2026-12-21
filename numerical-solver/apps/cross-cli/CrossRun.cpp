@@ -1,3 +1,4 @@
+#include "../RunTiming.hpp"
 #include "CrossRun.hpp"
 
 #include "numerics/diagnostics/CrossMetrics.hpp"
@@ -102,6 +103,7 @@ void runCross(const CrossConfig& c) {
   unsigned maxIterations = 0;
   std::size_t retries = 0;
   std::string failure;
+  const int threadsBefore = timing::processThreads();
   const auto start = std::chrono::steady_clock::now();
   try {
     while (s.time < c.endTime) {
@@ -121,7 +123,12 @@ void runCross(const CrossConfig& c) {
   }
   const double seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+  const int threadsAfter = timing::processThreads();
   std::filesystem::create_directories(c.output);
+  auto timingFile = csv(c.output / "timing.txt");
+  timing::report(timingFile, threadsBefore, threadsAfter);
+  timingFile << "timing_includes_io=0\nintegration_seconds=" << seconds << '\n';
+  timingFile.close();
   writeHistory(c.output, history);
   writeState(c, stepper, s);
   const auto err = writeProfile(c, stepper, s);

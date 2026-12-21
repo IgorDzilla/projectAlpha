@@ -7,10 +7,12 @@ import re
 import subprocess
 import tomllib
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import numpy as np
+import os
+import sys
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import timing
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = {"sod": (0.2, 1.0, 0.125, 0.1), "toro3": (0.012, 1000.0, 1.0, 0.01)}
@@ -21,7 +23,7 @@ COLUMNS = "scheme flux test N CFL t_end L1 Linf cpu_s steps TV_growth".split()
 
 def write_csv(path, rows, columns=None):
     with path.open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, columns or list(rows[0]))
+        writer = csv.DictWriter(file, columns or list(rows[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
@@ -51,15 +53,31 @@ def run(cli, directory, case, form, mode, cfl):
     config.write_text(config_text(case, form, mode, cfl), encoding="utf-8")
     summary = directory / "summary.csv"
     summary.unlink(missing_ok=True)
-    proc = subprocess.run([cli, config, "--output-dir", directory], capture_output=True, text=True)
+    proc = subprocess.run([cli, config, "--output-dir", directory], capture_output=True, text=True,
+                          env={**os.environ, **timing.LIMITS})
     if not summary.exists():
         raise RuntimeError(proc.stderr or f"No summary for {config}")
+    row = read_summary(directory, case, form, mode, cfl)
+    if bool(proc.returncode) != (row["status"] == "failed"):
+        raise RuntimeError(f"Inconsistent status for {config}")
+    return row
+
+
+def read_summary(directory, case, form, mode, cfl, machine=None):
+    config = directory / "input.toml"
+    if tomllib.loads(config.read_text()) != tomllib.loads(config_text(case, form, mode, cfl)):
+        raise ValueError(f"Изменились настройки {config}")
+    summary = directory / "summary.csv"
     with summary.open(encoding="utf-8") as file:
         row, = csv.DictReader(file)
-    if proc.returncode or row["status"] != "ok":
-        if row["status"] != "failed" or not proc.returncode:
-            raise RuntimeError(f"Inconsistent status for {config}")
+    if row["status"] == "failed" and mode == "q0" and form == "internal":
         return row
+    if row["status"] != "ok":
+        raise ValueError(f"Ошибка расчёта {directory}")
+    meta = dict(line.split("=", 1) for line in (directory / "timing.txt").read_text().splitlines())
+    timing.check_case(meta, directory, machine)
+    if float(row["cpu_s"]) != float(meta["integration_seconds"]):
+        raise ValueError(f"Не совпало время {directory}")
     if (not all(math.isfinite(float(v)) for k, v in row.items()
                 if k not in ("energy_form", "reason", "status"))
             or float(row["t"]) != float(row["t_end"]) or float(row["t"]) != CASES[case][0]
@@ -70,7 +88,11 @@ def run(cli, directory, case, form, mode, cfl):
     return row
 
 
-def failed_profiles(out, attempts):
+def failed_profiles(out, attempts, raw):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
     failures = [r for r in attempts if r["status"] == "failed"]
     if not failures:
         return
@@ -78,7 +100,7 @@ def failed_profiles(out, attempts):
                              layout="constrained", squeeze=False)
     for ax, row in zip(axes[:, 0], failures):
         case, cfl = row["test"], float(row["CFL"])
-        path = out / "raw" / case / "q0" / f"cfl_{cfl}" / "internal" / "profile.csv"
+        path = raw / "raw" / case / "q0" / f"cfl_{cfl}" / "internal" / "profile.csv"
         p = np.genfromtxt(path, delimiter=",", names=True)
         ax.plot(p["x"], p["rho"], color="#954151", label="q0")
         ax.plot(p["x"], p["rho_exact"], "k--", label="Точное")
@@ -92,6 +114,10 @@ def failed_profiles(out, attempts):
 
 
 def plots(out, runs, cfl_by_case):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
     colors = ["#954151", "#98721c", "#028072", "#305ab4"]
     for case, title in [("sod", "Сод"), ("toro3", "Торо-3")]:
         fig, panels = plt.subplots(3, 2, figsize=(13, 8), sharex="col", layout="constrained",
@@ -143,13 +169,13 @@ def plots(out, runs, cfl_by_case):
     plt.close(fig)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build", type=Path, default=ROOT/"build-zachet-release")
-    parser.add_argument("--output", type=Path, default=ROOT/"results/cross")
-    args = parser.parse_args()
-    cli = args.build.resolve() / "cross-cli"
-    out = args.output.resolve()
+def series(raw, cli=None, machine=None, out=None):
+    """При заданном CLI выполняем серию, иначе читаем сохранённые попытки."""
+    def case_result(folder, case, form, mode, cfl):
+        if cli is not None:
+            return run(cli, folder, case, form, mode, cfl)
+        return read_summary(folder, case, form, mode, cfl, machine)
+
     runs, rows, balances, attempts = {}, [], [], []
     for case in CASES:
         case_cfl = None
@@ -157,33 +183,44 @@ def main():
         for mode in VISCOSITY:
             trials = (0.4, 0.2, 0.1, 0.05) if case_cfl is None else (case_cfl,)
             for cfl in trials:
-                folder = out / "raw" / case / mode / f"cfl_{cfl}"
-                result = run(cli, folder/"internal", case, "internal", mode, cfl)
+                folder = raw / "raw" / case / mode / f"cfl_{cfl}"
+                result = case_result(folder/"internal", case, "internal", mode, cfl)
                 attempts.append(dict(test=case, scheme="cross_"+mode, **result))
-                write_csv(out/"attempts.csv", attempts)
                 if result["status"] == "ok":
                     case_cfl = cfl
                     break
-                print(case, mode, cfl, result["t"], result["reason"], flush=True)
             else:
                 raise RuntimeError(f"{case} {mode} did not reach t_end")
             row = {key: result.get(key, "") for key in COLUMNS}
-            row.update(scheme="cross_"+mode, flux="none", test=case, CFL=cfl, t_end=CASES[case][0])
+            row.update(N=int(row["N"]), scheme="cross_"+mode, flux="none", test=case, CFL=cfl, t_end=CASES[case][0])
             rows.append(row)
             for form in FORMS:
                 if form != "internal":
-                    result = run(cli, folder/form, case, form, mode, cfl)
+                    result = case_result(folder/form, case, form, mode, cfl)
                 if result["status"] != "ok":
                     raise RuntimeError(f"{case} {mode} {form}: {result['reason']}")
                 runs[case, mode, form] = folder/form
                 balances.append(dict(test=case, scheme="cross_"+mode, **result))
-                print(case, mode, form, cfl, result["steps"], result["max_energy_error"], flush=True)
     if len({(r["scheme"], r["flux"], r["test"], r["N"]) for r in rows}) != 8 or len(runs) != 24:
         raise RuntimeError("Incomplete cross series")
-    write_csv(out/"table.csv", rows, COLUMNS)
-    write_csv(out/"energy_balance.csv", balances)
-    failed_profiles(out, attempts)
-    plots(out, runs, {r["test"]: r["CFL"] for r in rows})
+    if out is not None:
+        out.mkdir(parents=True, exist_ok=True)
+        write_csv(out/"attempts.csv", attempts)
+        write_csv(out/"table.csv", rows, COLUMNS)
+        write_csv(out/"energy_balance.csv", balances)
+        failed_profiles(out, attempts, raw)
+        plots(out, runs, {r["test"]: r["CFL"] for r in rows})
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build", type=Path, default=ROOT/"build-zachet-release")
+    parser.add_argument("--output", type=Path, default=ROOT/"results/cross")
+    args = parser.parse_args()
+    cli = args.build.resolve() / "cross-cli"
+    out = args.output.resolve()
+    series(out, cli=cli, out=out)
 
 
 if __name__ == "__main__":

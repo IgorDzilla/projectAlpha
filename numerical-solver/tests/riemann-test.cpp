@@ -344,6 +344,30 @@ int main(int argc, char** argv) {
       allPassed = false;
     }
   }
+  // Зачётная нумерация отличается от пяти табличных эталонов практики.
+  for (int i = 1; i <= 5; ++i) {
+    const auto name = "toro" + std::to_string(i);
+    try {
+      auto input = toml::parse(R"(
+        config_version = 3
+        problem.type = "euler_1d"
+        parameters.gamma = 1.4
+        domain.x = [0.0, 1.0]
+        domain.t = [0.0, 0.01]
+        grid.points = 100
+        solver.method = "exact_riemann"
+      )");
+      input.insert("initials", toml::table{{"type", name}});
+      const auto config = parseEulerConfig(input);
+      const ExactEulerRiemannSolver solver(config.gamma, config.exact);
+      const auto solution = solver.solve(config.left, config.right);
+      checkPhysics(solver, solution);
+      std::cout << "[PASS] exam " << name << '\n';
+    } catch (const std::exception& error) {
+      std::cerr << "[FAIL] exam " << name << ": " << error.what() << '\n';
+      allPassed = false;
+    }
+  }
   std::cout << '\n' << (allPassed ? "All five Toro tests passed.\n" : "At least one Toro test failed.\n")
             << "Output: " << fs::absolute(output).string() << '\n';
   return allPassed ? 0 : 1;

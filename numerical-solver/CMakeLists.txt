@@ -82,6 +82,13 @@ add_executable(transport-cli
 target_include_directories(transport-cli PRIVATE "${TOML_INCLUDE_DIR}")
 target_link_libraries(transport-cli PRIVATE numerics)
 
+foreach(target euler-app transport-cli cross-cli)
+  target_compile_definitions(${target} PRIVATE
+    SOLVER_BUILD_TYPE="$<CONFIG>"
+    SOLVER_COMPILER="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}"
+  )
+endforeach()
+
 include(CTest)
 if(BUILD_TESTING)
   # Каждый add_test запускает отдельный процесс. cli-toro-* проходит через

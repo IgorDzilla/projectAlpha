@@ -42,11 +42,11 @@ type = "{initial['type']}"
     return text
 
 
-def run(cli, config, directory):
+def run(cli, config, directory, *, env=None):
     directory.parent.mkdir(parents=True, exist_ok=True)
     path = directory.parent / f"{directory.name}.toml"
     path.write_text(config, encoding="utf-8")
-    result = subprocess.run([cli, path, "--output-dir", directory], capture_output=True, text=True)
+    result = subprocess.run([cli, path, "--output-dir", directory], capture_output=True, text=True, env=env)
     metadata = directory / "run.txt"
     meta = dict(line.split("=", 1) for line in metadata.read_text().splitlines()) if metadata.exists() else {}
     if result.returncode:

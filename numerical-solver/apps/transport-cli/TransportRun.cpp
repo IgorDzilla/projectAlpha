@@ -1,3 +1,4 @@
+#include "../RunTiming.hpp"
 #include <chrono>
 #include <fstream>
 #include <iomanip>
@@ -42,6 +43,7 @@ void runTransport(const TransportConfig& config) {
   transport::History history(dx);
   RunOptions options;
   options.fixedStep = true;
+  const int threadsBefore = timing::processThreads();
   const auto begin = std::chrono::steady_clock::now();
   solver.run(
       config.end, [&](const State<1>& state) { history.observe(state); },
@@ -49,12 +51,14 @@ void runTransport(const TransportConfig& config) {
   const double seconds =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - begin)
           .count();
+  const int threadsAfter = timing::processThreads();
 
   const auto& final = solver.state();
   const auto exact =
       problem.exactAverage(mesh, model, final.time() - config.start);
   const auto error = transport::error(final.component(0), exact, dx);
   std::ostringstream report;
+  timing::report(report, threadsBefore, threadsAfter);
   report << std::setprecision(17)
          << "status=complete\nscheme=" << config.schemeName
          << "\nprofile=" << config.profile << "\nspeed=" << config.speed
@@ -62,7 +66,7 @@ void runTransport(const TransportConfig& config) {
          << "\ninitial_time=" << config.start << "\nfinal_time=" << final.time()
          << "\naccepted_steps=" << solver.acceptedSteps()
          << "\nintegration_seconds=" << seconds
-         << "\ntiming_includes_history=1\ninitial_mass="
+         << "\ntiming_includes_history=1\ntiming_includes_io=0\ninitial_mass="
          << history.samples().front().mass
          << "\nfinal_mass=" << history.samples().back().mass
          << "\nTV_growth=" << history.maxGrowth()

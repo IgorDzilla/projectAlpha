@@ -2,6 +2,7 @@
 import csv
 import math
 import tomllib
+import timing
 
 CLASSIC = ("upwind", "lax_friedrichs", "lax_wendroff", "beam_warming")
 TVD = ("tvd_minmod", "tvd_vanleer", "tvd_superbee", "tvd_mc")
@@ -94,7 +95,7 @@ def check_solution(folder, meta, n, end, samples):
     return rows[n:]
 
 
-def collect(raw):
+def collect(raw, machine=None):
     if (raw / ".incomplete").exists():
         raise ValueError("Серия переноса прервана. Повторите make transport")
     for scheme, profile, n in series():
@@ -102,6 +103,7 @@ def collect(raw):
         if tomllib.loads(folder.with_suffix(".toml").read_text()) != tomllib.loads(config_text(scheme, profile, n)):
             raise ValueError(f"{folder}: изменились параметры расчёта")
         meta = dict(line.split("=", 1) for line in (folder / "run.txt").read_text().splitlines())
+        timing.check_case(meta, folder, machine)
         end = END[profile]
         steps = int(n*end/CFL)
         cpu = float(meta["integration_seconds"])

@@ -119,7 +119,7 @@ def main(transport_only=False):
         if z.TABLE.exists():
             shutil.copyfile(z.TABLE, table)
         raw = z.RAW / "linear"
-        fresh = list(z.linear.collect(raw) if transport_only else z.collect())
+        fresh = list(z.linear.collect(raw) if transport_only else z.collect(stage / "cross"))
         z.update(table, fresh)
         rows = z.read_table(table)
         if transport_only:
@@ -127,7 +127,8 @@ def main(transport_only=False):
         else:
             z.check_current(rows)
             (stage / "compare").mkdir()
-            render(stage / "compare", [r for r in fresh if r["test"] not in z.TRANSPORT])
+            shutil.copyfile(z.RAW / "machine.txt", stage / "compare/machine.txt")
+            render(stage / "compare", [r for r in fresh if r["scheme"] in z.METHODS])
         (stage / "linear").mkdir()
         plot_transport.render(stage / "linear", raw, fresh)
         count = 0

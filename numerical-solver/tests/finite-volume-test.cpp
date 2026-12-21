@@ -88,6 +88,29 @@ void constantAndContact() {
     for (std::size_t i=0;i<20;++i)
       near(solver.state().component(c)[i],before.component(c)[i],"stationary contact changed");
 }
+// На периодической сетке граничные потоки взаимно уничтожаются.
+// CHECK: TEST_CONSERVATION
+void periodicConservation(std::unique_ptr<EulerFaceScheme> scheme) {
+  CartesianMesh<1> mesh({0}, {1.0/64}, {64});
+  const auto initial = RiemannProblem1D({1,0.4,1}, {0.6,-0.1,0.5}, 0.5).initialState(mesh);
+  const auto totals = integral(initial);
+  auto op = std::make_unique<FiniteVolume>(mesh, 1.4, 0.4, ExactRiemannOptions{},
+                                           std::move(scheme), EulerBoundary::Periodic);
+  ExplicitSolver<1> solver(initial, std::move(op), std::make_unique<ExplicitEuler<1>>(), 1);
+  std::size_t layers = 0;
+  solver.run(0.1, [&](const State<1>& layer) {
+    const auto sums = integral(layer);
+    near(sums[0], totals[0], "periodic mass drift", 1e-12);
+    near(sums[1], totals[1], "periodic momentum drift", 1e-12);
+    near(sums[2], totals[2], "periodic total energy drift", 1e-12);
+    ++layers;
+  });
+  check(solver.acceptedSteps() > 1 && layers == solver.acceptedSteps() + 1,
+        "conservation must be checked at every step");
+  check(std::abs(solver.state().component(0)[32] - initial.component(0)[32]) > 1e-6,
+        "periodic test profile did not evolve");
+}
+
 /*
  * Проверяет CFL, баланс граничных потоков и отсутствие устаревшего кэша.
  */
@@ -371,6 +394,9 @@ int main(int argc, char** argv) {
     projection(); densityMetricsTest(); checkSchemes(); checkReconstructionVariants();
     checkPairedFallback(); checkToro2();
     constantAndContact(); balanceAndCache(config); failureIsAtomic(config);
+    periodicConservation(std::make_unique<GodunovScheme>());
+    periodicConservation(std::make_unique<GodunovKolganScheme>());
+    periodicConservation(std::make_unique<GodunovKolganRodionovScheme>());
     // Полный расчёт Сода на двух сетках проходит через ExplicitSolver.run().
     // Ошибка плотности на более мелкой сетке должна уменьшиться.
     const double coarse=sodError(config,config.points/2), fine=sodError(config,config.points);
