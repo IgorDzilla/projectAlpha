@@ -7,8 +7,8 @@
 #include <stdexcept>
 
 /*
- * Абстрактный класс для любого Mesh-объекта.
- * */
+ * Задаёт общий доступ к геометрии ячеек и узлов сетки размерности Dim.
+ */
 template <std::size_t Dim> class Mesh {
   static_assert(Dim > 0, "Mesh dimension must be positive");
 
@@ -19,23 +19,35 @@ public:
 
   virtual ~Mesh() = default;
 
-  // Общее количество ячеек
+  /*
+   * Возвращает число физических ячеек без фиктивных граничных слоёв.
+   */
   virtual std::size_t cellCount() const noexcept = 0;
 
-  // Координаты центра ячейки
+  /*
+   * Возвращает координаты центра ячейки по её линейному номеру.
+   */
   virtual Point cellCenter(CellId id) const = 0;
 
-  // Длина, площадь или объем ячейки
+  /*
+   * Возвращает длину, площадь или объём ячейки в зависимости от Dim.
+   */
   virtual double cellVolume(CellId id) const = 0;
 
-  // Узлы — вершины ячеек, включая границу области. В 1D их N+1 для N ячеек.
+  /*
+   * Возвращает число узлов, включая узлы на границе области.
+   */
   virtual std::size_t nodeCount() const noexcept = 0;
+  /*
+   * Возвращает координаты узла по его линейному номеру.
+   */
   virtual Point nodePosition(NodeId id) const = 0;
 };
 
 /*
- * Mesh в декартовой системе координат. Dim означает размерность.
- * */
+ * Хранит равномерную декартову сетку; ось 0 быстрее остальных в индексе.
+ * В одном измерении N ячейкам соответствуют N+1 узлов.
+ */
 template <std::size_t Dim> class CartesianMesh final : public Mesh<Dim> {
 
 public:
@@ -56,6 +68,9 @@ private:
   double volume_ = 1.0;
 
 public:
+  /*
+   * Создаёт сетку и проверяет шаги, размеры и отсутствие переполнения.
+   */
   CartesianMesh(const Point &origin, const Point &step, const Index &shape)
       : origin_(origin), step_(step), shape_(shape) {
     for (std::size_t d = 0; d < Dim; ++d) {
@@ -86,11 +101,20 @@ public:
     }
   }
 
+  /*
+   * Возвращает число ячеек сетки.
+   */
   std::size_t cellCount() const noexcept override { return totalCells_; }
 
+  /*
+   * Возвращает число узлов сетки.
+   */
   std::size_t nodeCount() const noexcept override { return totalNodes_; }
 
   // В узле нет сдвига на половину шага, который используется для центра ячейки.
+  /*
+   * Переводит номер узла в координаты без сдвига на половину ячейки.
+   */
   Point nodePosition(std::size_t id) const override {
     const Index index = unflattenNode(id);
     Point result{};
@@ -100,8 +124,8 @@ public:
   }
 
   /*
-   * Вспомогательный метод. Возвращает центр ячейки.
-   * */
+   * Возвращает центр ячейки со сдвигом на половину шага по каждой оси.
+   */
   Point cellCenter(std::size_t id) const override {
     const Index index = unflatten(id);
     Point result{};
@@ -113,13 +137,18 @@ public:
     return result;
   }
 
+  /*
+   * Возвращает постоянный объём ячейки после проверки номера.
+   */
   double cellVolume(std::size_t id) const override {
     if (id >= totalCells_)
       throw std::out_of_range("Cell id");
     return volume_;
   }
 
-  // Координата грани по выбранной оси. Допустимы номера от 0 до shape[axis].
+  /*
+   * Возвращает координату грани; faceIndex допускается от 0 до shape[axis].
+   */
   double faceCoordinate(std::size_t axis, std::size_t faceIndex) const {
     if (axis >= Dim || faceIndex > shape_[axis])
       throw std::out_of_range("Mesh face index");
@@ -127,8 +156,8 @@ public:
   }
 
   /*
-   * Перевод многомерного индекса ЯЧЕЙКИ в её линейный номер.
-   * */
+   * Преобразует многомерный индекс ячейки в линейный номер.
+   */
   std::size_t flatten(const Index &index) const {
     std::size_t id = 0;
 
@@ -143,8 +172,8 @@ public:
   }
 
   /*
-   * Перевод линейного номера ЯЧЕЙКИ в многомерный индекс.
-   * */
+   * Преобразует линейный номер ячейки в многомерный индекс.
+   */
   Index unflatten(std::size_t id) const {
     if (id >= totalCells_)
       throw std::out_of_range("Cell id");
@@ -158,9 +187,14 @@ public:
     return index;
   }
 
+  /*
+   * Возвращает число ячеек по каждой оси.
+   */
   const Index &shape() const noexcept { return shape_; }
 
-  // Индексы УЗЛОВ по каждой оси допустимы от 0 до shape[d] включительно.
+  /*
+   * Преобразует индекс узла в номер; по каждой оси допустимо 0..shape[d].
+   */
   std::size_t flattenNode(const Index &index) const {
     std::size_t id = 0;
     for (std::size_t d = 0; d < Dim; ++d) {
@@ -171,6 +205,9 @@ public:
     return id;
   }
 
+  /*
+   * Преобразует линейный номер узла в индекс по осям.
+   */
   Index unflattenNode(std::size_t id) const {
     if (id >= totalNodes_)
       throw std::out_of_range("Node id");
@@ -180,11 +217,23 @@ public:
     return index;
   }
 
+  /*
+   * Возвращает число узлов по каждой оси.
+   */
   const Index &nodeShape() const noexcept { return nodeShape_; }
 
+  /*
+   * Возвращает шаг сетки по каждой оси.
+   */
   const Point &step() const noexcept { return step_; }
 
+  /*
+   * Возвращает координаты начала области.
+   */
   const Point &origin() const noexcept { return origin_; }
 
+  /*
+   * Возвращает координаты верхней границы области.
+   */
   const Point &upperBound() const noexcept { return upperBound_; }
 };

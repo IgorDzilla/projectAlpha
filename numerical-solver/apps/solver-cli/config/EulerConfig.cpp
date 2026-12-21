@@ -44,9 +44,15 @@ std::size_t sourceLine(const toml::table& root, std::string path) {
   return 1;
 }
 
+/*
+ * Добавляет путь к неверному полю в диагностическое исключение.
+ */
 [[noreturn]] void fail(const std::string& path, const std::string& message) {
   throw ConfigError(path, message);
 }
+/*
+ * Отклоняет поля TOML, не разрешённые в данной секции.
+ */
 void keys(const toml::table& table, const std::string& path,
           std::initializer_list<std::string_view> allowed) {
   for (const auto& [key, node] : table) {
@@ -55,16 +61,25 @@ void keys(const toml::table& table, const std::string& path,
       fail(path + "." + std::string(key.str()), "unknown or inapplicable field");
   }
 }
+/*
+ * Возвращает обязательное поле секции или сообщает его полный путь.
+ */
 const toml::node& required(const toml::table& t, std::string_view key, std::string_view path) {
   const auto* node = t.get(key);
   if (!node) fail(std::string(path) + "." + std::string(key), "required field missing");
   return *node;
 }
+/*
+ * Проверяет, что обязательное поле является таблицей TOML.
+ */
 const toml::table& table(const toml::table& t, std::string_view key, std::string_view path) {
   const auto* value = required(t, key, path).as_table();
   if (!value) fail(std::string(path) + "." + std::string(key), "expected table");
   return *value;
 }
+/*
+ * Читает непустую строку без NUL для имени, метода или пути.
+ */
 std::string string(const toml::node& n, const std::string& path) {
   auto value = n.value_exact<std::string>();
   if (!value || value->find_first_not_of(" \t\r\n") == std::string::npos ||
@@ -72,12 +87,18 @@ std::string string(const toml::node& n, const std::string& path) {
     fail(path, "expected nonempty string without NUL");
   return *value;
 }
+/*
+ * Проверяет поле со строго заданным строковым значением.
+ */
 void choice(const toml::table& t, std::string_view key, const std::string& path,
             const std::string& expected) {
   const auto value = string(required(t, key, path), path + "." + std::string(key));
   if (value != expected)
     fail(path + "." + std::string(key), "unsupported '" + value + "'; expected '" + expected + "'");
 }
+/*
+ * Читает конечное число из целочисленного или вещественного узла TOML.
+ */
 double number(const toml::node& n, const std::string& path) {
   if (!n.is_number()) fail(path, "expected number");
   const double v = n.is_integer() ? static_cast<double>(*n.value_exact<std::int64_t>())
@@ -85,15 +106,24 @@ double number(const toml::node& n, const std::string& path) {
   if (!std::isfinite(v)) fail(path, "must be finite");
   return v;
 }
+/*
+ * Находит числовое поле в таблице и проверяет его тип.
+ */
 double number(const toml::table& t, std::string_view key, const std::string& path) {
   return number(required(t, key, path), path + "." + std::string(key));
 }
+/*
+ * Читает положительный размер, помещающийся в std::size_t.
+ */
 std::size_t positiveInteger(const toml::node& n, const std::string& path) {
   auto v = n.value_exact<std::int64_t>();
   if (!v || *v <= 0 || static_cast<std::uint64_t>(*v) >= std::numeric_limits<std::size_t>::max())
     fail(path, "expected positive representable integer");
   return static_cast<std::size_t>(*v);
 }
+/*
+ * Читает пару границ области; allowEqual разрешает нулевую длительность.
+ */
 std::pair<double,double> interval(const toml::table& t, std::string_view key, bool allowEqual) {
   const std::string path = "domain." + std::string(key);
   const auto* array = required(t, key, "domain").as_array();
@@ -103,6 +133,9 @@ std::pair<double,double> interval(const toml::table& t, std::string_view key, bo
     fail(path, "invalid interval");
   return {a,b};
 }
+/*
+ * Читает физически допустимое состояние (rho, u, p) из TOML.
+ */
 EulerPrimitiveState primitive(const toml::table& t, const std::string& path, const EulerEquations& gas) {
   keys(t, path, {"density", "velocity", "pressure"});
   EulerPrimitiveState w{number(t,"density",path), number(t,"velocity",path), number(t,"pressure",path)};
@@ -114,10 +147,15 @@ EulerPrimitiveState primitive(const toml::table& t, const std::string& path, con
 }
 }
 
+/* Преобразует разобранный TOML в параметры точного или сеточного расчёта.
+ * Проверяет допустимые поля и физические значения; вычислительные объекты
+ * создаются позже в runEuler() или runFiniteVolume().
+ */
 EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::path& baseDirectory) try {
   const auto version = required(root,"config_version","root").value_exact<std::int64_t>();
   if (!version || (*version != 3 && *version != 4))
     fail("config_version", "expected 3 (exact) or 4 (finite volume)");
+  // v3: точки для точного профиля; v4: физические ячейки и шаги времени.
   const bool gridRun = *version == 4;
   if (gridRun)
     keys(root,"root",{"config_version","problem","parameters","domain","grid","initials","solver","output","boundaries"});
@@ -194,6 +232,7 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
     const auto left = boundaryType("left"), right = boundaryType("right");
     if (left != right) fail("boundaries.right.type","periodic boundaries must be paired");
     if (c.entropyWave && left != "periodic")
+    // Наличие c.grid — признак сеточной ветки для main.cpp.
       fail("boundaries.left.type", "entropy_wave requires periodic boundaries");
     c.grid = EulerGridConfig{count,cfl,scheme,left,flux};
   } else {
@@ -235,6 +274,9 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
   throw std::invalid_argument("line " + std::to_string(sourceLine(root, e.key)) + ": " + e.what());
 }
 
+/* Читает конфигурацию из файла, разрешая пути относительно его каталога.
+ * Аргумент CLI --output-dir обрабатывается отдельно в main.cpp.
+ */
 // CHECK: INPUT_PARSE
 EulerConfig readEulerConfig(const std::filesystem::path& path) {
   const auto absolute=std::filesystem::absolute(path).lexically_normal();

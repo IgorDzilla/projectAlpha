@@ -9,14 +9,21 @@
 #include <stdexcept>
 
 namespace {
+/* Записывает один срез уже найденного точного решения в выбранный момент.
+ * Для tStart используется исходная ступенька, позже — sample() на луче S.
+ */
 void writeProfile(ResultWriter<1>& writer, const CartesianMesh<1>& mesh,
                   const EulerConfig& c,
                   const EulerEquations& gas, const ExactEulerRiemannSolver& solver,
                   const RiemannSolution& solution, double time) {
+  // Это значения в центрах точек вывода (CellCenter), а не средние по ячейкам.
+  // Число points меняет разрешение CSV, но не найденные решателем волны.
   State<1> profile(mesh, {"density", "momentum", "energy"}, time,
                    FieldLocation::CellCenter);
   for (std::size_t i = 0; i < c.points; ++i) {
     const double x = mesh.cellCenter(i)[0];
+    // При tStart берём исходную ступеньку. Позже автомодельный луч S=(x-x0)/(t-t0)
+    // передаётся в sample(), который выбирает нужную область решения.
     const EulerPrimitiveState w = time == c.tStart
         ? (x < c.discontinuity ? c.left : c.right)
         : solver.sample(solution, (x - c.discontinuity) / (time - c.tStart));
@@ -29,6 +36,9 @@ void writeProfile(ResultWriter<1>& writer, const CartesianMesh<1>& mesh,
 }
 }
 
+/* Решает исходный разрыв один раз и, если задан вывод, сохраняет профили.
+ * Здесь нет цикла шагов времени: points определяет только точки выборки CSV.
+ */
 EulerRunResult runEuler(const EulerConfig& c) {
   if (!std::isfinite(c.tStart) || !std::isfinite(c.tEnd) || c.tEnd < c.tStart ||
       !std::isfinite(c.tEnd - c.tStart) || c.points == 0 ||
@@ -43,6 +53,7 @@ EulerRunResult runEuler(const EulerConfig& c) {
   if (!c.output) return {c.tEnd, 0, solution.pStar, solution.uStar};
 
   const CartesianMesh<1> mesh({c.xMin}, {(c.xMax - c.xMin) / c.points}, {c.points});
+  // PointSamples заставляет writer писать индекс point, а не cell.
   CsvResultWriter writer(c.output->directory, c.gamma, c.output->fields,
                          CsvResultWriter::Representation::PointSamples);
   writeProfile(writer, mesh, c, gas, solver, solution, c.tStart);

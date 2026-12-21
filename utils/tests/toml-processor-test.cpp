@@ -47,11 +47,17 @@ value_column = "velocity"
 [output]
 )toml";
 
+/*
+ * Прерывает тест при нарушении свойства волнового конфига.
+ */
 void check(bool condition, const std::string &message) {
   if (!condition)
     throw std::runtime_error(message);
 }
 
+/*
+ * Создаёт вариант TOML с одной изменённой частью входа.
+ */
 std::string replace(std::string source, const std::string &from, const std::string &to) {
   const auto pos = source.find(from);
   check(pos != std::string::npos, "test replacement not found: " + from);
@@ -59,6 +65,9 @@ std::string replace(std::string source, const std::string &from, const std::stri
   return source;
 }
 
+/*
+ * Проверяет отказ парсера и ожидаемый фрагмент сообщения об ошибке.
+ */
 void rejects(const std::string &source, const std::string &diagnostic) {
   try {
     tomlprocessor::ConfigProcessor::parse(toml::parse(source));
@@ -71,6 +80,9 @@ void rejects(const std::string &source, const std::string &diagnostic) {
 }
 } // namespace
 
+/*
+ * Проверяет допустимый TOML v1, выражения, пути и ошибочные поля.
+ */
 int main() {
   using tomlprocessor::ConfigProcessor;
   const auto base = std::filesystem::temp_directory_path() / "toml-parser-base";

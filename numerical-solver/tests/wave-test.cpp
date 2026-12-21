@@ -14,6 +14,9 @@
 #include <stdexcept>
 #include <string>
 
+/*
+ * Проверяет узловую схему, граничное условие и отказ от переменного dt.
+ */
 void checkArchitecture() {
   CartesianMesh<1> mesh({0.0}, {0.25}, {4});
   WaveEquation1D model(1.0);
@@ -59,6 +62,9 @@ void checkArchitecture() {
     throw std::runtime_error("Time-dependent Dirichlet boundary is wrong");
 }
 
+/*
+ * Проверяет полный волновой запуск и сохранённый профиль стоячей волны.
+ */
 int main(int argc, char** argv) {
   if (argc != 3) return 2;
   checkArchitecture();

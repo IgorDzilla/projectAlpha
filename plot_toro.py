@@ -41,23 +41,28 @@ class Case:
 
     @property
     def name(self):
+        """Имя каталога, используемое для подкаталога рисунков."""
         return self.directory.name
 
     @property
     def title(self):
+        """Название задачи Торо или имя каталога для произвольного случая."""
         test = self.meta.get("test")
         return f"Торо {test}. {TITLES[int(test)]}" if test and int(test) in TITLES else self.name
 
     @property
     def exact(self):
+        """Признак расширенного точного вывода с волновыми кривыми."""
         return self.curves is not None
 
     @property
     def direct_exact(self):
+        """Признак точечного профиля, записанного solver-cli."""
         return self.meta.get("method") == "exact_riemann"
 
 
 def number(meta, key):
+    """Читает конечное число из текстовых метаданных запуска."""
     value = float(meta[key])
     if not np.isfinite(value):
         raise ValueError(f"{key}: требуется конечное число")
@@ -65,6 +70,7 @@ def number(meta, key):
 
 
 def table(path):
+    """Читает числовой CSV как массив, включая случай одной строки."""
     # CSV из одной строки тоже должен оставаться массивом, а не скаляром NumPy.
     data = np.atleast_1d(np.genfromtxt(path, names=True, delimiter=",", encoding="utf-8"))
     if any(not np.all(np.isfinite(data[k])) for k in data.dtype.names):
@@ -73,6 +79,7 @@ def table(path):
 
 
 def grid(data, points):
+    """Собирает строки CSV в полные временные слои одинаковой сетки."""
     index = "point" if "point" in data.dtype.names else "cell"
     # Сортируем сначала по времени, внутри слоя — по номеру точки.
     data = data[np.lexsort((data[index], data["time"]))]
@@ -89,6 +96,7 @@ def grid(data, points):
 
 
 def physical(values):
+    """Отклоняет неположительные плотность и давление в доступных полях."""
     # Для рассматриваемых решений без вакуума rho и p строго положительны.
     for key in ("density", "pressure"):
         if key in values and np.any(values[key] <= 0):
@@ -96,6 +104,14 @@ def physical(values):
 
 
 def read_case(directory):
+    """Читает и проверяет точный вывод теста либо вывод solver-cli.
+
+    Args:
+        directory: Каталог одного случая с CSV и метаданными.
+
+    Returns:
+        Case с согласованными слоями и восстановленными доступными полями.
+    """
     if (directory / "profile.csv").exists():
         # Пункт 1.4: готовые данные из riemann-test; физику решения считает C++.
         with (directory / "summary.csv").open(encoding="utf-8") as f:
@@ -137,6 +153,7 @@ def read_case(directory):
     physical(values)
 
     def derived(key, value):
+        """Сверяет записанное производное поле или добавляет вычисленное."""
         # Если поле уже записано, сверяем его; если отсутствует — восстанавливаем.
         if not np.all(np.isfinite(value)) or (key in values and not np.allclose(values[key], value, rtol=1e-8, atol=1e-12)):
             raise ValueError(f"{key}: физические поля не согласованы с консервативными")
@@ -158,17 +175,20 @@ def read_case(directory):
 
 
 def heading(fig, case, subtitle):
+    """Добавляет общее название случая и физические параметры к рисунку."""
     fig.suptitle(case.title, fontsize=15, fontweight="bold")
     fig.text(.5, .925, f"{subtitle} | γ={number(case.meta, 'gamma'):g} | t={case.times[-1]:g}", ha="center")
 
 
 def waves(case):
+    """Перебирает типы и скорости левой и правой волн из метаданных."""
     # Скорости уже найдены решателем и записаны C++; Python только читает их.
     for side in ("left", "right"):
         yield side, case.meta[side + "_type"] == "shock", number(case.meta, side + "_head"), number(case.meta, side + "_tail")
 
 
 def profiles(case):
+    """Строит профили физических полей и отмечает фронты точного решения."""
     fields = [k for k in LABELS if k in case.values and k not in ("momentum", "energy")]
     fields = fields or list(case.values)
     rows = (len(fields)+1)//2
@@ -200,11 +220,13 @@ def profiles(case):
 
 
 def time_edges(times):
+    """Строит границы цветных полос из моментов сохранённых слоёв."""
     # Границы цветных полос между отсчётами; это не шаги временной схемы.
     return np.r_[times[0], (times[:-1]+times[1:])/2, times[-1]]
 
 
 def xt_diagram(case):
+    """Строит диаграмму плотности x–t и траектории точных волн."""
     fig, ax = plt.subplots(figsize=(9, 6.5))
     heading(fig, case, "Диаграмма x–t")
     if len(case.times) == 1:
@@ -243,6 +265,7 @@ def xt_diagram(case):
 
 
 def pu_diagram(case):
+    """Строит волновые кривые или состояния профиля на плоскости p–u."""
     fig, ax = plt.subplots(figsize=(9, 6.5))
     heading(fig, case, "Волновые кривые p–u" if case.exact else
             "Точный профиль p–u" if case.direct_exact else "Состояния ячеек p–u")
@@ -276,6 +299,7 @@ def pu_diagram(case):
 
 
 def report_section(case):
+    """Формирует текстовый раздел отчёта для одного случая."""
     # Числа и статусы берём из вывода теста; здесь только оформление отчёта.
     lines = [f"## {case.title}", "", f"γ={number(case.meta, 'gamma'):g}; t={case.times[-1]:g}; точек профиля: {len(case.x)}.", ""]
     if case.exact:
@@ -312,6 +336,7 @@ def report_section(case):
 
 
 def discover_cases(path):
+    """Находит один случай или все подкаталоги toro_* в указанном пути."""
     if (path / "profile.csv").exists() or (path / "solution.csv").exists():
         return [path]
     paths = sorted(p for p in path.glob("toro_*") if p.is_dir())
@@ -321,6 +346,7 @@ def discover_cases(path):
 
 
 def results_page(case):
+    """Создаёт страницу PDF с таблицей ошибок и параметрами волн."""
     fig, ax = plt.subplots(figsize=(11.7, 8.3))
     heading(fig, case, "Сравнение с таблицей Торо")
     ax.set_axis_off()
@@ -346,6 +372,7 @@ def results_page(case):
 
 
 def render(cases, output):
+    """Сохраняет рисунки, общий PDF, сводный CSV и Markdown отчёт."""
     output.mkdir(parents=True, exist_ok=True)
     report, summary = ["# Точные профили Торо" if cases[0].direct_exact else "# Тесты Торо", ""], []
     if cases[0].exact:
@@ -409,6 +436,7 @@ def order_plot(rows, sizes):
 
 
 def main():
+    """Читает аргументы CLI, проверяет случаи и запускает построение отчёта."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results", type=Path)
     parser.add_argument("--output-dir", type=Path)

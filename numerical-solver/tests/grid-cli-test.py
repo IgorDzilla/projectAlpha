@@ -15,10 +15,13 @@ with tempfile.TemporaryDirectory() as temp:
     config = root / "input.toml"
 
     def run(text, name, *options):
+        """Записывает временный TOML и запускает solver-cli в отдельный каталог."""
         config.write_text(text)
         return subprocess.run([cli, config, "--output-dir", root / name, *options],
                               text=True, capture_output=True)
 
+    # Это интеграционный тест: каждый запуск идёт через main() solver-cli,
+    # чтение TOML и полный сеточный расчёт, затем проверяется записанный CSV.
     profiles = set()
     for name in schemes:
         result = run(source.replace('scheme = "godunov"', f'scheme = "{name}"'), name)
@@ -55,6 +58,7 @@ with tempfile.TemporaryDirectory() as temp:
     invalid_mode = run(source, "invalid-reconstruction", "--reconstruction", "unknown")
     assert invalid_mode.returncode != 0 and "Reconstruction must be" in invalid_mode.stderr
 
+    # Отдельно проверяем отказ при неизвестной схеме и при сбое точного потока.
     invalid = run(source.replace('scheme = "godunov"', 'scheme = "unknown"'), "unknown")
     assert invalid.returncode != 0 and all(s in invalid.stderr for s in schemes)
     high_cfl = source.replace("0.45", "1.1").replace("0.25]", "0.00001]")

@@ -4,6 +4,9 @@
 #include <locale>
 #include <set>
 
+/* Открывает новый solution.csv с заголовком для точек или средних по ячейкам.
+ * Отклоняет уже заполненный каталог, чтобы не перезаписать прежний расчёт.
+ */
 CsvResultWriter::CsvResultWriter(const std::filesystem::path& directory,
                                  double gamma, std::vector<std::string> fields,
                                  Representation representation)
@@ -28,7 +31,12 @@ CsvResultWriter::CsvResultWriter(const std::filesystem::path& directory,
   stream_ << '\n';
 }
 
+/* Проверяет и записывает один полный временной слой в solution.csv.
+ * При ошибке физики ни одна строка этого слоя не попадает в файл.
+ */
 void CsvResultWriter::write(const State<1>& state) {
+  // Точная ветка передаёт значения в центрах точек, сеточная — средние по
+  // ячейкам. Один writer обслуживает оба формата, сохраняя различие в заголовке.
   if (representation_ == Representation::CellAverages) {
     validateEulerLayout(state);
   } else {
@@ -42,6 +50,8 @@ void CsvResultWriter::write(const State<1>& state) {
   primitive.reserve(state.mesh().cellCount());
   for (std::size_t i=0; i<state.mesh().cellCount(); ++i)
     primitive.push_back(gas_.toPrimitive(eulerCell(state,i)));
+  // На каждую ячейку/точку одна строка текущего слоя; время повторяется в
+  // строках слоя, чтобы CSV можно было читать без знания внутреннего State.
   for (std::size_t i=0; i<state.mesh().cellCount(); ++i) {
     const auto u=eulerCell(state,i);
     const auto& w=primitive[i];

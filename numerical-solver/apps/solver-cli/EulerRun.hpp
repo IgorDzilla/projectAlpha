@@ -9,4 +9,7 @@ struct EulerRunResult {
 };
 
 // Решает один исходный разрыв и отбирает точный профиль в заданное время.
+/*
+ * Строит точный профиль без временных шагов и при необходимости пишет CSV.
+ */
 EulerRunResult runEuler(const EulerConfig& config);

@@ -23,5 +23,8 @@ struct FiniteVolumeRunOptions {
   EulerReconstruction reconstruction = EulerReconstruction::Primitive;
 };
 
+/*
+ * Выполняет сеточный расчёт до конца интервала и считает метрики плотности.
+ */
 FiniteVolumeRunResult runFiniteVolume(const EulerConfig& config,
                                     FiniteVolumeRunOptions options = {});

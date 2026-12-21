@@ -9,17 +9,29 @@
 #include <sstream>
 
 namespace {
+/*
+ * Прерывает тест при нарушении свойства конфигурации или вывода.
+ */
 void check(bool v,const char* message) { if (!v) throw std::runtime_error(message); }
+/*
+ * Проверяет, что недопустимый конфиг или запуск даёт исключение.
+ */
 template<class F> void fails(F action) {
   bool failed=false;
   try { action(); } catch (const std::exception&) { failed=true; }
   check(failed,"invalid input accepted");
 }
+/*
+ * Читает сохранённый файл для сравнения с ожидаемым результатом.
+ */
 std::string read(const std::filesystem::path& p) {
   std::ifstream in(p); check(bool(in),"file missing");
   return {std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>()};
 }
 }
+/*
+ * Проверяет TOML v3, ошибки параметров и точный CSV-вывод.
+ */
 int main(int argc,char** argv) {
   try {
     check(argc==3,"expected configs and temporary directory");

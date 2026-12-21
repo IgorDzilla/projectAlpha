@@ -11,15 +11,24 @@
 #include <vector>
 
 namespace {
+/*
+ * Прерывает тест при нарушении проверяемого свойства.
+ */
 void check(bool condition, const char *message) {
   if (!condition)
     throw std::runtime_error(message);
 }
 
+/*
+ * Сверяет два значения с допуском для тестового источника.
+ */
 void close(double actual, double expected, const char *message) {
   check(std::abs(actual - expected) < 1e-12, message);
 }
 
+/*
+ * Проверяет, что действие даёт исключение заданного типа.
+ */
 template <typename Error, typename Action>
 void rejects(Action action, const char *message) {
   try {
@@ -30,14 +39,21 @@ void rejects(Action action, const char *message) {
   throw std::runtime_error(message);
 }
 
-// Проверочная задача: dU_c/dt = (c+1)*(1+t) в каждой ячейке.
-// Это проверка связки, а не реализация физической модели.
+/*
+ * Задаёт простую производную dU_c/dt=(c+1)*(1+t) для проверки Solver.
+ */
 class Source final : public SpatialOperator<1> {
 public:
+  /*
+   * Заполняет производные, зависящие от номера компоненты и времени.
+   */
   void evaluate(const State<1> &state, State<1>::Fields &rates) const override {
     for (std::size_t c = 0; c < rates.size(); ++c)
       rates[c].fill(static_cast<double>(c + 1) * (1.0 + state.time()));
   }
+  /*
+   * Меняет допустимый шаг после заданного момента для проверки цикла.
+   */
   double maxExplicitEulerStep(const State<1> &state) const override {
     return state.time() < 0.25 ? 0.25 : 0.125;
   }
@@ -47,6 +63,9 @@ class MemoryWriter final : public ResultWriter<1> {
 public:
   std::vector<double> times;
   std::vector<double> values;
+  /*
+   * Запоминает время и значение принятого слоя без файлового вывода.
+   */
   void write(const State<1> &state) override {
     times.push_back(state.time());
     values.push_back(state.component(0)[0]);
@@ -56,8 +75,14 @@ public:
 class FailingOperator final : public SpatialOperator<1> {
 public:
   enum class Mode { Throw, Partial, WrongSize, Negative, NonFinite };
+  /*
+   * Выбирает вид ошибки для очередного тестового шага.
+   */
   explicit FailingOperator(Mode mode) : mode_(mode) {}
 
+  /*
+   * Воспроизводит разные ошибки вычисления правой части.
+   */
   void evaluate(const State<1> &, State<1>::Fields &rates) const override {
     if (mode_ == Mode::Throw)
       throw std::runtime_error("Operator failed");
@@ -73,7 +98,13 @@ public:
       field.fill(mode_ == Mode::Negative ? -100.0 :
                  std::numeric_limits<double>::infinity());
   }
+  /*
+   * Оставляет шаг допустимым, чтобы проверка дошла до выбранной ошибки.
+   */
   double maxExplicitEulerStep(const State<1> &) const override { return 1.0; }
+  /*
+   * Отклоняет отрицательное состояние после шага.
+   */
   void validate(const State<1> &state) const override {
     if (state.component(0)[0] < 0.0)
       throw std::runtime_error("Physical state is invalid");
@@ -87,26 +118,46 @@ class LimitOperator final : public SpatialOperator<1> {
   double limit_;
 
 public:
+  /*
+   * Сохраняет предел шага, который вернёт тестовый оператор.
+   */
   explicit LimitOperator(double limit) : limit_(limit) {}
+  /*
+   * Возвращает заданный предел, включая ошибочные значения.
+   */
   double maxExplicitEulerStep(const State<1> &) const override { return limit_; }
+  /*
+   * Возвращает нулевую правую часть для проверки ограничения dt.
+   */
   void evaluate(const State<1> &, State<1>::Fields &rates) const override {
     for (auto &field : rates)
       field.fill(0.0);
   }
 };
 
-// Проверка, что Solver проверяет даже результат стороннего интегратора.
+/*
+ * Возвращает неверный результат для проверки защиты ExplicitSolver.
+ */
 class BadIntegrator final : public TimeIntegrator<1> {
 public:
+  /*
+   * Разрешает шаг, чтобы тест дошёл до неверного результата advance().
+   */
   double maxTimeStep(const State<1> &, const SpatialOperator<1> &) const override {
     return 1.0;
   }
+  /*
+   * Возвращает пустые поля вместо полного нового состояния.
+   */
   State<1>::Fields advance(const State<1> &, const SpatialOperator<1> &,
                           double) const override {
     return {};
   }
 };
 
+/*
+ * Проверяет инварианты, копирование и замену полей State.
+ */
 void checkState() {
   CartesianMesh<1> mesh({0.0}, {0.5}, {2});
   State<1> state(mesh, {"density", "energy"}, 2.0);
@@ -140,6 +191,9 @@ void checkState() {
   rejects<std::invalid_argument>([&] { copy.validate(); }, "Wrong field location");
 }
 
+/*
+ * Проверяет полный путь State -> Solver -> Euler -> Source -> Writer.
+ */
 void checkChain() {
   CartesianMesh<1> mesh({0.0}, {0.5}, {2});
   State<1> initial(mesh, {"a", "b"});
@@ -170,6 +224,9 @@ void checkChain() {
   check(sameTime.times.size() == 1, "Zero-duration run outputs once");
 }
 
+/*
+ * Проверяет атомарность шага и распространение ошибок расчёта.
+ */
 void checkFailures() {
   CartesianMesh<1> mesh({0.0}, {0.5}, {2});
   State<1> initial(mesh, {"u"});
@@ -226,6 +283,9 @@ void checkFailures() {
   }, "Invalid user step limit accepted");
 }
 
+/*
+ * Проверяет тот же общий Solver для узловых полей.
+ */
 void checkNodalChain() {
   CartesianMesh<1> mesh({0.0}, {0.5}, {2});
   State<1> nodes(mesh, {"u"}, 0.0, FieldLocation::Node);
@@ -263,8 +323,13 @@ static_assert(!std::is_constructible_v<State<1>, CartesianMesh<1> &&,
                                       std::vector<std::string>>, "Temporary mesh is unsafe");
 } // namespace
 
+/*
+ * Запускает проверки State и общего цикла времени; 0 означает успех.
+ */
 int main() {
   try {
+    // Проверяем общий движок отдельно от газа: тестовый Source задаёт простую
+    // производную, чтобы ошибки цикла времени не смешивались с физикой потока.
     checkState();
     checkChain();
     checkFailures();

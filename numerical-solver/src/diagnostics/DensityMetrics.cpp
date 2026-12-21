@@ -15,6 +15,9 @@ constexpr std::array<double,8> weights{
     0.18945061045506850, 0.18260341504492359, 0.16915651939500254, 0.14959598881657673,
     0.12462897125553387, 0.09515851168249278, 0.06225352393864789, 0.02715245941175409};
 
+/* Интегрирует точную плотность по непрерывному отрезку внутри одной ячейки.
+ * Применяет квадратуру Гаусса после разбиения по положениям фронтов.
+ */
 double segmentMean(double a, double b, const ExactEulerRiemannSolver& exact,
                    const RiemannSolution& solution, double x0, double elapsed) {
   const double half = (b-a)/2;
@@ -32,9 +35,14 @@ double segmentMean(double a, double b, const ExactEulerRiemannSolver& exact,
 }
 }
 
+/* Строит точные средние плотности по ячейкам для сравнения с FiniteVolume.
+ * При elapsed=0 интегрирует ступеньку напрямую; позже использует solve/sample.
+ */
 Field<double,1> riemannDensityAverages(const CartesianMesh<1>& mesh,
     const ExactEulerRiemannSolver& exact, const EulerPrimitiveState& left,
     const EulerPrimitiveState& right, double x0, double elapsed) {
+  // Эталон для сравнения с FiniteVolume: плотность нужна как среднее по
+  // каждой ячейке, а не как значение точного решения в её центре.
   if (!std::isfinite(elapsed) || elapsed < 0 || !std::isfinite(x0))
     throw std::invalid_argument("Invalid time or discontinuity for density reference");
   Field<double,1> density(mesh);
@@ -48,6 +56,7 @@ Field<double,1> riemannDensityAverages(const CartesianMesh<1>& mesh,
     return density;
   }
 
+  // Решаем исходный разрыв один раз; дальше интегрируем sample() по ячейкам.
   const auto solution = exact.solve(left, right);
   std::array<double,5> waves{solution.leftWave.headSpeed, solution.leftWave.tailSpeed,
       solution.contactSpeed, solution.rightWave.tailSpeed, solution.rightWave.headSpeed};
@@ -67,6 +76,9 @@ Field<double,1> riemannDensityAverages(const CartesianMesh<1>& mesh,
   return density;
 }
 
+/* Сравнивает численные и точные средние без изменения расчётных полей.
+ * Возвращает среднюю абсолютную ошибку и полные вариации обоих профилей.
+ */
 DensityMetrics compareDensity(const Field<double,1>& numerical, const Field<double,1>& reference) {
   if (!numerical.isCompatibleWith(reference) || numerical.location() != FieldLocation::CellAverage)
     throw std::invalid_argument("Density metrics require cell averages on the same mesh");

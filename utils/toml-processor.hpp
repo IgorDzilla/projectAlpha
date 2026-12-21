@@ -12,15 +12,20 @@
 
 namespace tomlprocessor {
 
-// Компилирует ограниченное математическое выражение один раз и затем
-// вычисляет его для заданных координат. Копии разделяют скомпилированный код.
+/* Компилирует ограниченную формулу один раз для последующих вычислений.
+ * Копии разделяют скомпилированное выражение.
+ */
 class MathExpression {
 public:
+  /*
+   * Проверяет и компилирует формулу с доступными параметрами.
+   */
   MathExpression(const std::string &formula,
                  const std::map<std::string, double> &parameters);
 
-  // Ошибка синтаксиса выдаёт std::runtime_error при создании, а результат
-  // вне области определения или бесконечность — при вычислении.
+  /*
+   * Вычисляет формулу; нечисловой результат сообщает std::runtime_error.
+   */
   double evaluate(double x, double t) const;
 
 private:
@@ -59,7 +64,9 @@ struct Segment {
   std::optional<std::string> expression;
   std::optional<MathExpression> compiled_expression;
 
-  // Вычисляет значение сегмента; вызывающий выбирает сегмент по interval.
+  /*
+   * Вычисляет значение выбранного по interval сегмента.
+   */
   double evaluate(double x, double t) const;
 };
 
@@ -89,8 +96,9 @@ struct SourceFunction {
   std::string module;
   std::string function;
 
-  // Вычисляет только constant и function. Остальные источники требуют
-  // отдельных загрузчиков и вызывают std::runtime_error.
+  /*
+   * Вычисляет constant/function; другие источники требуют загрузчика.
+   */
   double evaluate(double x, double t) const;
 };
 
@@ -140,10 +148,13 @@ struct Config {
 
 class ConfigProcessor {
 public:
-  // Чтение и структурная проверка TOML. Ошибки схемы: std::runtime_error;
-  // ошибки синтаксиса TOML: toml::parse_error.
-  // Выражения компилируются; CSV и плагины здесь не загружаются.
+  /* Читает TOML из файла и проверяет его схему.
+   * Ошибки синтаксиса дают toml::parse_error, ошибки схемы — runtime_error.
+   */
   static Config parse_file(const std::filesystem::path &path);
+  /* Проверяет готовую таблицу TOML и компилирует формулы источников.
+   * CSV и плагины здесь не загружаются.
+   */
   static Config parse(const toml::table &table,
                       const std::filesystem::path &base_directory = ".");
 };

@@ -12,16 +12,23 @@
 namespace tomlprocessor {
 namespace {
 
+/*
+ * Проверяет первый символ имени переменной или функции.
+ */
 bool identifier_start(char c) {
   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
 }
 
+/*
+ * Проверяет последующий символ имени переменной или функции.
+ */
 bool identifier_part(char c) {
   return identifier_start(c) || (c >= '0' && c <= '9');
 }
 
-// ExprTk поддерживает также присваивания, циклы и другие конструкции.
-// Здесь пропускаются только токены языка формул из спецификации проекта.
+/* Проверяет формулу по ограниченному языку проекта перед передачей ExprTk.
+ * Присваивания, циклы и другие возможности ExprTk здесь отклоняются.
+ */
 std::string checked_formula(const std::string &input,
                             const std::map<std::string, double> &parameters) {
   enum class Last { start, value, operation, open, comma, function };
@@ -116,6 +123,9 @@ struct MathExpression::Impl {
   exprtk::expression<double> expression;
   std::mutex mutex;
 
+  /*
+   * Компилирует формулу один раз и сохраняет адреса её переменных для ExprTk.
+   */
   Impl(const std::string &formula, const std::map<std::string, double> &values)
       : parameters(values) {
     // ExprTk хранит ссылки на переменные, поэтому их адреса должны жить
@@ -149,10 +159,16 @@ struct MathExpression::Impl {
   }
 };
 
+/*
+ * Создаёт общий для копий скомпилированный объект выражения.
+ */
 MathExpression::MathExpression(const std::string &formula,
                                const std::map<std::string, double> &parameters)
     : impl_(std::make_shared<Impl>(formula, parameters)) {}
 
+/*
+ * Вычисляет выражение с новыми координатами под защитой mutex.
+ */
 double MathExpression::evaluate(double x, double t) const {
   if (!std::isfinite(x) || !std::isfinite(t))
     throw std::runtime_error("expression coordinates must be finite");
@@ -165,6 +181,9 @@ double MathExpression::evaluate(double x, double t) const {
   return value;
 }
 
+/*
+ * Возвращает число или значение формулы выбранного кусочного сегмента.
+ */
 double Segment::evaluate(double x, double t) const {
   if (value)
     return *value;
@@ -173,6 +192,9 @@ double Segment::evaluate(double x, double t) const {
   throw std::runtime_error("segment has no compiled expression");
 }
 
+/*
+ * Вычисляет constant/function; другие источники требуют отдельного загрузчика.
+ */
 double SourceFunction::evaluate(double x, double t) const {
   if (source == "constant")
     return value;

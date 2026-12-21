@@ -13,12 +13,19 @@ class WaveProblem1D {
 public:
   using InitialValue = std::function<double(double)>;
 
+  /*
+   * Сохраняет функции начального смещения и скорости.
+   */
   WaveProblem1D(InitialValue position, InitialValue velocity)
       : position_(std::move(position)), velocity_(std::move(velocity)) {
     if (!position_ || !velocity_)
       throw std::invalid_argument("Wave initial position and velocity are required");
   }
 
+  /* Создаёт три узловых поля в начальный момент.
+   * previous_position вычисляется из начальных скорости и ускорения, чтобы
+   * CentralWaveStepper мог сделать первый трёхслойный шаг.
+   */
   State<1> initialState(const CartesianMesh<1>& mesh, const WaveEquation1D& model,
                         const DirichletBoundary1D& boundary, double time,
                         double dt, bool checkCompatibility) const {

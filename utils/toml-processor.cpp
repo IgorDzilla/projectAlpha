@@ -13,10 +13,16 @@ namespace {
 
 using Keys = std::vector<std::string_view>;
 
+/*
+ * Добавляет имя секции к сообщению об ошибке конфигурации.
+ */
 [[noreturn]] void fail(const std::string &section, const std::string &message) {
   throw std::runtime_error("[" + section + "] " + message);
 }
 
+/*
+ * Отклоняет поля, не разрешённые схемой текущей секции TOML.
+ */
 void check_keys(const toml::table &table, const std::string &section,
                 const Keys &allowed) {
   for (const auto &[key, value] : table) {
@@ -25,6 +31,9 @@ void check_keys(const toml::table &table, const std::string &section,
   }
 }
 
+/*
+ * Находит обязательное поле и сообщает его имя при отсутствии.
+ */
 const toml::node &required(const toml::table &table, std::string_view key,
                            std::string_view section) {
   const auto *node = table.get(key);
@@ -33,6 +42,9 @@ const toml::node &required(const toml::table &table, std::string_view key,
   return *node;
 }
 
+/*
+ * Читает обязательную вложенную таблицу TOML.
+ */
 const toml::table &subtable(const toml::table &table, std::string_view key,
                             std::string_view section) {
   const auto *result = required(table, key, section).as_table();
@@ -41,6 +53,9 @@ const toml::table &subtable(const toml::table &table, std::string_view key,
   return *result;
 }
 
+/*
+ * Читает узел строго заданного типа, без неявного преобразования.
+ */
 template <typename T>
 T scalar(const toml::node &node, const std::string &section,
          std::string_view key) {
@@ -50,12 +65,18 @@ T scalar(const toml::node &node, const std::string &section,
   return *value;
 }
 
+/*
+ * Читает обязательное поле указанного типа из таблицы.
+ */
 template <typename T>
 T get(const toml::table &table, std::string_view key,
       const std::string &section) {
   return scalar<T>(required(table, key, section), section, key);
 }
 
+/*
+ * Читает необязательное поле или возвращает значение по умолчанию.
+ */
 template <typename T>
 T get_or(const toml::table &table, std::string_view key,
          const std::string &section, T fallback) {
@@ -63,6 +84,9 @@ T get_or(const toml::table &table, std::string_view key,
   return node ? scalar<T>(*node, section, key) : fallback;
 }
 
+/*
+ * Читает непустое текстовое поле TOML.
+ */
 std::string text(const toml::table &table, std::string_view key,
                  const std::string &section) {
   auto result = get<std::string>(table, key, section);
@@ -71,6 +95,9 @@ std::string text(const toml::table &table, std::string_view key,
   return result;
 }
 
+/*
+ * Читает конечное число из целочисленного или вещественного узла.
+ */
 double number(const toml::node &node, const std::string &section,
               std::string_view key) {
   if (!node.is_number())
@@ -83,11 +110,17 @@ double number(const toml::node &node, const std::string &section,
   return value;
 }
 
+/*
+ * Находит и проверяет числовое поле таблицы.
+ */
 double number(const toml::table &table, std::string_view key,
               const std::string &section) {
   return number(required(table, key, section), section, key);
 }
 
+/*
+ * Читает пару строго возрастающих границ области.
+ */
 std::pair<double, double> interval(const toml::table &table,
                                    std::string_view key,
                                    const std::string &section) {
@@ -101,17 +134,26 @@ std::pair<double, double> interval(const toml::table &table,
   return {a, b};
 }
 
+/*
+ * Проверяет значение строкового перечисления по разрешённому набору.
+ */
 void choice(const std::string &value, std::initializer_list<std::string_view> choices,
             const std::string &section, std::string_view key) {
   if (std::find(choices.begin(), choices.end(), value) == choices.end())
     fail(section, std::string(key) + ": unsupported value \"" + value + "\"");
 }
 
+/*
+ * Разрешает путь относительно каталога исходного TOML.
+ */
 std::string resolve_path(const std::string &value,
                          const std::filesystem::path &base) {
   return std::filesystem::absolute(base / value).lexically_normal().string();
 }
 
+/*
+ * Проверяет имя параметра на допустимый синтаксис и конфликт с ExprTk.
+ */
 bool parameter_name(std::string_view name) {
   auto letter = [](char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
@@ -131,8 +173,9 @@ bool parameter_name(std::string_view name) {
   return std::find(reserved.begin(), reserved.end(), folded) == reserved.end();
 }
 
-// Разбирает один источник. Формулы компилируются здесь, поэтому неверное
-// выражение получает диагностику с именем своей секции TOML.
+/* Разбирает источник данных из одной секции TOML.
+ * Компилирует формулы сразу, чтобы сообщить ошибку с именем секции.
+ */
 SourceFunction read_source(const toml::table &table, const std::string &section,
                            bool boundary, const std::filesystem::path &base,
                            std::pair<double, double> range,
@@ -223,7 +266,9 @@ SourceFunction read_source(const toml::table &table, const std::string &section,
   return result;
 }
 
-// Коэффициенты Ньютона проверяются отдельно от общего источника правой части.
+/*
+ * Читает граничное условие и проверяет коэффициенты условия Ньютона.
+ */
 Boundary read_boundary(const toml::table &table, const std::string &section,
                        const std::filesystem::path &base,
                        std::pair<double, double> range,
@@ -241,7 +286,9 @@ Boundary read_boundary(const toml::table &table, const std::string &section,
   return result;
 }
 
-// Шаг должен делить длину области без изменения заданных пользователем границ.
+/*
+ * Проверяет, что шаг положителен и делит длину области без сдвига границ.
+ */
 void check_step(std::pair<double, double> range, double step, const char *key) {
   if (step <= 0.0)
     fail("grid", std::string(key) + ": must be > 0");
@@ -254,12 +301,18 @@ void check_step(std::pair<double, double> range, double step, const char *key) {
 
 } // namespace
 
+/*
+ * Читает файл и разрешает его относительные пути от каталога файла.
+ */
 Config ConfigProcessor::parse_file(const std::filesystem::path &path) {
   // Относительные пути в конфигурации считаются от каталога самого файла.
   const auto absolute = std::filesystem::absolute(path);
   return parse(toml::parse_file(absolute.string()), absolute.parent_path());
 }
 
+/* Преобразует TOML v1 в проверенную волновую конфигурацию.
+ * Компилирует выражения, но не загружает CSV и плагины.
+ */
 Config ConfigProcessor::parse(const toml::table &table,
                               const std::filesystem::path &base_directory) {
   check_keys(table, "root", {"config_version", "problem", "parameters", "domain",

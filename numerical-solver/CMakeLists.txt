@@ -10,6 +10,7 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   add_compile_options(-Wall -Wextra)
 endif()
 
+# Численное ядро: не читает TOML и не содержит main(). Его используют оба CLI.
 add_library(numerics STATIC
   src/diagnostics/DensityMetrics.cpp
   src/problems/RiemannProblem1D.cpp
@@ -42,6 +43,7 @@ if(MINGW AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
   target_compile_options(config-reader PRIVATE "-Wa,-mbig-obj")
 endif()
 
+# Газовое приложение: связывает конфиг с точной и сеточной ветками ядра.
 add_library(euler-app STATIC
   apps/solver-cli/config/EulerConfig.cpp
   apps/solver-cli/FiniteVolumeRun.cpp
@@ -60,6 +62,8 @@ target_link_libraries(wave-cli PRIVATE config-reader numerics)
 
 include(CTest)
 if(BUILD_TESTING)
+  # Каждый add_test запускает отдельный процесс. cli-toro-* проходит через
+  # solver-cli, остальные C++ тесты вызывают нужные функции напрямую.
   add_executable(finite-volume-test tests/finite-volume-test.cpp)
   target_link_libraries(finite-volume-test PRIVATE euler-app)
   add_test(NAME finite-volume COMMAND finite-volume-test "${CMAKE_CURRENT_SOURCE_DIR}/../configs/toro_1.toml")

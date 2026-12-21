@@ -1,3 +1,4 @@
+#include "FiniteVolumeRun.hpp"
 #include "config/EulerConfig.hpp"
 #include "numerics/methods/FiniteVolume.hpp"
 #include "numerics/problems/RiemannProblem1D.hpp"
@@ -12,15 +13,27 @@
 #include <iostream>
 
 namespace {
+/*
+ * Прерывает тест, если проверяемое условие неверно.
+ */
 void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
+/*
+ * Сверяет два конечных числа с масштабируемым допуском.
+ */
 void near(double a,double b,const char* message,double tol=2e-10) {
   check(std::isfinite(a) && std::isfinite(b) && std::abs(a-b)<=tol*std::max({1.0,std::abs(a),std::abs(b)}),message);
 }
+/*
+ * Проверяет, что некорректный сценарий завершается исключением.
+ */
 template<class F> void fails(F action) {
   bool failed=false;
   try { action(); } catch (const std::exception&) { failed=true; }
   check(failed,"expected failure");
 }
+/*
+ * Интегрирует массу, импульс и энергию по всем ячейкам.
+ */
 std::array<double,3> integral(const State<1>& s) {
   std::array<double,3> result{};
   for (std::size_t c=0;c<3;++c)
@@ -28,6 +41,9 @@ std::array<double,3> integral(const State<1>& s) {
       result[c]+=s.component(c)[i]*s.mesh().cellVolume(i);
   return result;
 }
+/*
+ * Проверяет точное усреднение исходного разрыва внутри ячейки.
+ */
 void projection() {
   const EulerEquations gas;
   const EulerPrimitiveState left{2,3,4},right{1,-2,1};
@@ -44,6 +60,9 @@ void projection() {
     op.validate(state);
   }
 }
+/*
+ * Проверяет неизменность постоянного газа и неподвижного контакта.
+ */
 void constantAndContact() {
   for (std::size_t n : {std::size_t(1),std::size_t(10)}) {
     CartesianMesh<1> mesh({0},{1.0/n},{n});
@@ -69,6 +88,9 @@ void constantAndContact() {
     for (std::size_t i=0;i<20;++i)
       near(solver.state().component(c)[i],before.component(c)[i],"stationary contact changed");
 }
+/*
+ * Проверяет CFL, баланс граничных потоков и отсутствие устаревшего кэша.
+ */
 void balanceAndCache(const EulerConfig& config) {
   const double dx=(config.xMax-config.xMin)/40;
   CartesianMesh<1> mesh({config.xMin},{dx},{40});
@@ -113,6 +135,9 @@ void balanceAndCache(const EulerConfig& config) {
   State<1> nodes(mesh,{"density","momentum","energy"},0,FieldLocation::Node);
   fails([&]{op.validate(nodes);});
 }
+/*
+ * Проверяет средние точной плотности, ошибку и полную вариацию.
+ */
 void densityMetricsTest() {
   // Движущийся контакт на области длиной 2. После смещения x=0.8
   // точное среднее второй ячейки равно 2.2, а значение в центре равно 3.
@@ -134,6 +159,9 @@ void densityMetricsTest() {
   density[2]=0.1;
   check(compareDensity(density,reference).tvPlus()>0,"extra extremum increases TV");
 }
+/*
+ * Выполняет полный расчёт Сода и возвращает ошибку плотности для n ячеек.
+ */
 double sodError(const EulerConfig& config, std::size_t n) {
   CartesianMesh<1> mesh({config.xMin},{(config.xMax-config.xMin)/n},{n});
   auto state=RiemannProblem1D(config.left,config.right,config.discontinuity,config.gamma)
@@ -149,10 +177,13 @@ double sodError(const EulerConfig& config, std::size_t n) {
   std::cout << "Sod cells=" << n << " density L1=" << error << '\n';
   return error;
 }
+/*
+ * Сверяет состояния граней трёх схем и периодический баланс.
+ */
 void checkSchemes() {
   const EulerEquations gas;
   const EulerPrimitiveState a{1.5,0.5,1}, b{2,1,2}, c{2.5,1.5,3};
-  const std::vector<EulerPrimitiveState> padded{a,a,a,b,c,c,c};
+  const std::vector<EulerPrimitiveState> padded{a,a,b,c,c};
   const GodunovScheme first;
   const GodunovKolganScheme kolgan;
   const GodunovKolganRodionovScheme rodionov;
@@ -169,8 +200,15 @@ void checkSchemes() {
   // (15а.15–17) для среднего (2,1,2) и приращения (1/2,1/2,1).
   checkRight(rodionov, 0.125, {69./32,1095./928,2785807./1187840});
   checkRight(rodionov, 0.0625, {141./64,2375./1952,12110863./4997120});
+  // Минимальный буфер: одна физическая ячейка и по одной фиктивной с краёв.
+  const auto single = first.prepare({a,b,c}, EulerBoundary::Transmissive, gas, 1, 0.1);
+  check(single.faces.size() == 2, "one cell must have two faces");
+  near(single.faces[0].left.density, a.density, "left ghost state");
+  near(single.faces[0].right.density, b.density, "one-cell left edge");
+  near(single.faces[1].left.density, b.density, "one-cell right edge");
+  near(single.faces[1].right.density, c.density, "right ghost state");
   // На разрыве ограничитель обнуляет наклоны по обеим сторонам.
-  const std::vector<EulerPrimitiveState> jump{a,a,a,c,c,c};
+  const std::vector<EulerPrimitiveState> jump{a,a,c,c};
   for (const EulerFaceScheme* scheme : std::array<const EulerFaceScheme*,3>{&first,&kolgan,&rodionov}) {
     const auto faces = scheme->prepare(jump, EulerBoundary::Transmissive, gas, 1, 0.1);
     for (const auto& item : {std::make_pair(faces.faces[1].left, a),
@@ -206,6 +244,46 @@ void checkSchemes() {
         near(integral(solver.state())[k],integral(initial)[k],"periodic conservation");
   }
 }
+void checkPairedFallback() {
+  // При постоянной плотности minmod даёт |Δ(ρu)| = 1 и ΔE = 0.
+  // На краю с |u| = 1.5 кинетическая энергия 1.125 превышает полную E = 0.6.
+  const EulerPrimitiveState a{1, 0, 0.4}, b{1, 1, 0.04}, c{1, 2, 0.04};
+  const GodunovKolganScheme gk(1, EulerReconstruction::Conservative);
+  const GodunovKolganRodionovScheme gkr(1, EulerReconstruction::Conservative);
+  for (const EulerFaceScheme* scheme : std::array<const EulerFaceScheme*,2>{&gk, &gkr}) {
+    for (bool reverse : {false, true}) {
+      const auto result = scheme->prepare({reverse ? c : a, b, reverse ? a : c},
+          EulerBoundary::Transmissive, EulerEquations{}, 1, 0.1);
+      check(result.replacements > 0, "missing one-sided pressure rejection");
+      for (const auto& w : {result.faces[0].right, result.faces[1].left}) {
+        near(w.density, b.density, "fallback changed density");
+        near(w.velocity, b.velocity, "fallback retained a one-sided slope");
+        near(w.pressure, b.pressure, "fallback changed pressure");
+      }
+    }
+  }
+}
+
+void checkToro2() {
+  EulerConfig config;
+  config.left = {1, -2, 0.4};
+  config.right = {1, 2, 0.4};
+  config.tEnd = 0.15;
+  for (const auto* scheme : {"godunov_kolgan", "godunov_kolgan_rodionov"}) {
+    config.grid = EulerGridConfig{200, 0.45, scheme, "transmissive"};
+    for (auto mode : {EulerReconstruction::Primitive, EulerReconstruction::Conservative,
+                      EulerReconstruction::Characteristic}) {
+      const auto result = runFiniteVolume(config, {false, 1.0, mode});
+      check(result.finalTime == config.tEnd, "Toro 2 did not reach tEnd");
+      check(result.densityMetrics && result.densityMetrics->epsilonN < 0.02,
+            "Toro 2 density error");
+      check(result.riemannSolves == result.expectedRiemannSolves &&
+            result.physicalFluxEvaluations == result.expectedPhysicalFluxEvaluations,
+            "Toro 2 operation count mismatch");
+    }
+  }
+}
+
 void checkReconstructionVariants() {
   const EulerEquations gas;
   const EulerPrimitiveState center{2, 0.3, 2/1.4};
@@ -263,6 +341,9 @@ void checkReconstructionVariants() {
     }
   }
 }
+/*
+ * Проверяет, что сбой потока не изменяет последний принятый слой.
+ */
 void failureIsAtomic(const EulerConfig& config) {
   CartesianMesh<1> mesh({config.xMin},{(config.xMax-config.xMin)/config.points},{config.points});
   auto opts=config.exact; opts.maxIterations=1;
@@ -277,13 +358,21 @@ void failureIsAtomic(const EulerConfig& config) {
       near(solver.state().component(c)[i],state.component(c)[i],"failed solve changed state");
 }
 }
+/*
+ * Запускает локальные проверки и сравнение ошибок на двух сетках Сода.
+ */
 int main(int argc, char** argv) {
   try {
     check(argc==2,"expected Sod TOML path");
     const auto config=readEulerConfig(argv[1]);
     check(config.tEnd>config.tStart && config.points>=2,"refinement requires positive duration and at least two cells");
+    // Прямые проверки компонентов: начальное усреднение, диагностика,
+    // реконструкция граней, неизменные состояния и баланс потоков.
     projection(); densityMetricsTest(); checkSchemes(); checkReconstructionVariants();
+    checkPairedFallback(); checkToro2();
     constantAndContact(); balanceAndCache(config); failureIsAtomic(config);
+    // Полный расчёт Сода на двух сетках проходит через ExplicitSolver.run().
+    // Ошибка плотности на более мелкой сетке должна уменьшиться.
     const double coarse=sodError(config,config.points/2), fine=sodError(config,config.points);
     check(fine<0.85*coarse && fine<0.02,"Sod refinement failed");
     std::cout << "Finite volume checks passed\n";

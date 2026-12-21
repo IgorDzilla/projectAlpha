@@ -9,11 +9,17 @@
 #include <utility>
 
 namespace {
+/*
+ * Прерывает тест при нарушении проверяемого свойства.
+ */
 void check(bool condition, const char *message) {
   if (!condition)
     throw std::runtime_error(message);
 }
 
+/*
+ * Проверяет, что действие отклонено ожидаемым типом исключения.
+ */
 template <typename Exception, typename Action>
 void rejects(Action action, const char *message) {
   try {
@@ -24,6 +30,9 @@ void rejects(Action action, const char *message) {
   throw std::runtime_error(message);
 }
 
+/*
+ * Проверяет координаты, размеры и индексацию ячеек и узлов.
+ */
 void checkMesh() {
   CartesianMesh<1> line({-1.0}, {0.5}, {4});
   check(line.cellCount() == 4, "1D cell count");
@@ -74,6 +83,9 @@ void checkMesh() {
   rejects<std::out_of_range>([&] { plane.unflattenNode(20); }, "Invalid flat node id");
 }
 
+/*
+ * Проверяет отказ от пустой, нечисловой и переполненной геометрии.
+ */
 void checkInvalidGeometry() {
   const double nan = std::numeric_limits<double>::quiet_NaN();
   const double inf = std::numeric_limits<double>::infinity();
@@ -110,6 +122,9 @@ void checkInvalidGeometry() {
   }, "Collapsed domain accepted");
 }
 
+/*
+ * Проверяет доступ, копирование и размещение Field на сетке.
+ */
 void checkField() {
   CartesianMesh<1> mesh({0.0}, {0.25}, {4});
   Field<double, 1> density(mesh, 1.0);
@@ -171,8 +186,13 @@ static_assert(std::is_same_v<decltype(std::declval<const Field<double, 1> &>()[0
                              const double &>, "Const field access must be read-only");
 } // namespace
 
+/*
+ * Запускает независимые проверки геометрии и полей; 0 означает успех.
+ */
 int main() {
   try {
+    // Уровень данных: сначала геометрия, затем ошибки геометрии, затем поля
+    // значений на ячейках и узлах. Временной расчёт здесь не запускается.
     checkMesh();
     checkInvalidGeometry();
     checkField();

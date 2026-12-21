@@ -56,23 +56,31 @@ struct ExactRiemannOptions {
   std::size_t maxIterations = 100;
 };
 
-// Локальная задача Эйлера в 1D. Не является Solver<1>: не хранит поле и время.
-// Алгоритм GUESSP + Ньютона сохранён из пользовательского riemannSolver.
+/* Решает локальную задачу Эйлера между двумя постоянными состояниями.
+ * Не хранит поле и время; ищет звёздное давление через GUESSP и Ньютон.
+ */
 class ExactEulerRiemannSolver {
  public:
+  /*
+   * Создаёт решатель с указанным gamma, допуском и лимитом итераций.
+   */
   explicit ExactEulerRiemannSolver(double gamma = 1.4,
                                  ExactRiemannOptions options = {});
 
-  // W слева/справа от одной грани. Результат владеет копиями входных данных.
-  // Вакуум и несходимость дают исключение, подмены приближённым решателем нет.
+  /* Находит волны между W слева и справа и сохраняет копии входных данных.
+   * Вакуум или отсутствие сходимости сообщаются исключением.
+   */
   RiemannSolution solve(const EulerPrimitiveState& left,
                         const EulerPrimitiveState& right) const;
 
-  // xi = (x-x_face)/(t-t_n); для неподвижной грани xi=0.
-  // Принимать результат solve() с тем же gamma; поля результата не менять.
-  // На контакте выбирается левое состояние, как в исходном решателе.
+  /* Возвращает состояние на луче xi найденного решения с тем же gamma.
+   * Для неподвижной грани xi=0; на контакте выбирает левое состояние.
+   */
   EulerPrimitiveState sample(const RiemannSolution& solution, double xi) const;
 
+  /*
+   * Возвращает показатель адиабаты, с которым найдено решение.
+   */
   double gamma() const noexcept { return gas_.gamma(); }
   std::uint64_t riemannSolves() const noexcept { return riemannSolves_; }
 
@@ -82,5 +90,11 @@ class ExactEulerRiemannSolver {
   mutable std::uint64_t riemannSolves_ = 0;
 };
 
+/*
+ * Возвращает имя типа волны для вывода.
+ */
 std::string_view toString(RiemannWaveType type);
+/*
+ * Возвращает имя способа выбора первого приближения давления.
+ */
 std::string_view toString(RiemannGuessType type);

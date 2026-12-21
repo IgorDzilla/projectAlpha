@@ -2,26 +2,34 @@
 
 #include "../core/State.hpp"
 
-// Конкретный оператор связывает модель, пространственную схему и границы.
+/* Вычисляет пространственную правую часть задачи для данного State.
+ * Конкретная реализация связывает модель, схему и граничные условия.
+ */
 template <std::size_t Dim> class SpatialOperator {
 public:
   virtual ~SpatialOperator() = default;
 
-  // Заполнить ВСЕ производные. Границы учитываются при state.time().
-  // Физические значения входного состояния менять нельзя.
+  /*
+   * Заполняет все производные, не меняя входной слой.
+   */
   virtual void evaluate(const State<Dim> &state,
                         typename State<Dim>::Fields &rates) const = 0;
 
-  // Поток многостадийной схемы может зависеть от фактического шага.
+  /*
+   * Заполняет правую часть с учётом фактического dt, если это нужно схеме.
+   */
   virtual void evaluateForStep(const State<Dim>& state, double,
                                typename State<Dim>::Fields& rates) const {
     evaluate(state, rates);
   }
 
-  // Ограничение именно для явного Эйлера. +infinity означает отсутствие ограничения.
+  /*
+   * Возвращает предел dt для явного Эйлера; +inf означает отсутствие предела.
+   */
   virtual double maxExplicitEulerStep(const State<Dim> &state) const = 0;
 
-  // Проверки физики: например, положительность плотности и давления.
-  // Структуру и конечность чисел Solver проверяет отдельно всегда.
+  /*
+   * Проверяет физические условия; Solver отдельно проверяет структуру State.
+   */
   virtual void validate(const State<Dim> &) const {}
 };

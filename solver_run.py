@@ -3,6 +3,7 @@ import subprocess
 
 
 def config_text(problem, count, scheme=None, cfl=None):
+    """Создаёт TOML для точного профиля или сеточного расчёта задачи Торо."""
     domain, initial = problem["domain"], problem["initials"]
     count_key = "cells" if scheme else "points"
     method = "finite_volume" if scheme else "exact_riemann"

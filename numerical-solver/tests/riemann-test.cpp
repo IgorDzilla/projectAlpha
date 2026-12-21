@@ -36,6 +36,9 @@ const std::array<Reference, 5> references{{
      {5e-3, 5e-5, 5e-5, 5e-5}, RiemannWaveType::Shock, RiemannWaveType::Shock},
 }};
 
+/*
+ * Открывает CSV с достаточной точностью для численных эталонов.
+ */
 std::ofstream csv(const fs::path& path) {
   std::ofstream file;
   file.exceptions(std::ios::failbit | std::ios::badbit);
@@ -44,22 +47,34 @@ std::ofstream csv(const fs::path& path) {
   return file;
 }
 
+/*
+ * Прерывает текущую задачу Торо при нарушении свойства.
+ */
 void check(bool passed, const char* message) {
   if (!passed) throw std::runtime_error(message);
 }
 
+/*
+ * Сверяет физическое тождество с жёстким абсолютным допуском.
+ */
 void near(double actual, double expected, const char* message) {
   // Допуск для физических тождеств; округление таблицы Торо учитывается в compare().
   check(std::isfinite(actual) && std::isfinite(expected) &&
         std::abs(actual - expected) <= 2e-8, message);
 }
 
+/*
+ * Сверяет плотность, скорость и давление двух состояний.
+ */
 void same(const EulerPrimitiveState& actual, const EulerPrimitiveState& expected) {
   near(actual.density, expected.density, "sample density");
   near(actual.velocity, expected.velocity, "sample velocity");
   near(actual.pressure, expected.pressure, "sample pressure");
 }
 
+/*
+ * Проверяет скачки, веера и контактные условия найденного решения.
+ */
 void checkPhysics(const ExactEulerRiemannSolver& solver, const RiemannSolution& r) {
   const EulerEquations gas(solver.gamma());
   for (bool left : {true, false}) {
@@ -104,6 +119,9 @@ void checkPhysics(const ExactEulerRiemannSolver& solver, const RiemannSolution& 
 }
 
 // Отдельные простые задачи проверяют случаи
+/*
+ * Проверяет однородный газ, неподвижный контакт и порог вакуума.
+ */
 void checkContactAndVacuum(double gamma) {
   const EulerEquations gas(gamma);
   const ExactEulerRiemannSolver solver(gamma);
@@ -140,12 +158,17 @@ void checkContactAndVacuum(double gamma) {
   }
 }
 
+/*
+ * Возвращает i-ю точку равномерной выборки с включёнными концами.
+ */
 double coordinate(double first, double last, std::size_t i, std::size_t count) {
   // Равномерный отбор с включёнными концами; это не сетка численной схемы.
   return first + (last - first) * static_cast<double>(i) / static_cast<double>(count - 1);
 }
 
-// Только формула для диаграммы p-u
+/*
+ * Вычисляет вклад одной ударной или разреженной ветви диаграммы p-u.
+ */
 double waveCurve(double p, const EulerPrimitiveState& w, const EulerEquations& gas) {
   const double gamma = gas.gamma();
   // p выше исходного — ударная ветвь, ниже — ветвь разрежения.
@@ -156,6 +179,9 @@ double waveCurve(double p, const EulerPrimitiveState& w, const EulerEquations& g
          (std::pow(p / w.pressure, (gamma - 1) / (2 * gamma)) - 1);
 }
 
+/*
+ * Записывает профиль, поле x-t и волновые кривые для построения рисунков.
+ */
 void exportPlots(const fs::path& directory, const EulerConfig& c,
                  const ExactEulerRiemannSolver& solver, const RiemannSolution& r) {
   const EulerEquations gas(c.gamma);
@@ -203,6 +229,9 @@ void exportPlots(const fs::path& directory, const EulerConfig& c,
            << r.right.velocity + waveCurve(p, r.right, gas) << '\n';
 }
 
+/*
+ * Сверяет четыре звёздные величины и типы волн с таблицей Торо.
+ */
 bool compare(const fs::path& directory, const Reference& reference,
              const RiemannSolution& r) {
   const std::array<double, 4> actual{r.pStar, r.uStar, r.starLeft.density, r.starRight.density};
@@ -228,6 +257,9 @@ bool compare(const fs::path& directory, const Reference& reference,
   return passed;
 }
 
+/*
+ * Записывает итог задачи последним, чтобы сбой не оставил старый PASS.
+ */
 void exportSummary(const fs::path& directory, std::size_t id, const Reference& reference,
                    const EulerConfig& c, const RiemannSolution& r, bool passed) {
   auto out = csv(directory / "summary.csv");
@@ -255,6 +287,9 @@ void exportSummary(const fs::path& directory, std::size_t id, const Reference& r
 }
 } // namespace
 
+/*
+ * Прогоняет пять задач Торо и физические проверки точного решателя.
+ */
 int main(int argc, char** argv) {
   if (argc > 3) {
     std::cerr << "Usage: riemann-test [config-directory] [output-directory]\n";
