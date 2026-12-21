@@ -2,11 +2,19 @@
 
 #include "../models/EulerState.hpp"
 
-// Два постоянных состояния по сторонам x0. Создаёт консервативные средние.
+/*
+ * Задаёт два постоянных состояния по сторонам исходного разрыва x0.
+ */
 class RiemannProblem1D {
  public:
+  /*
+   * Сохраняет оба состояния в консервативных переменных.
+   */
   RiemannProblem1D(EulerPrimitiveState left, EulerPrimitiveState right,
                    double discontinuity, double gamma = 1.4);
+  /*
+   * Строит начальные средние U по всем ячейкам сетки.
+   */
   State<1> initialState(const CartesianMesh<1>& mesh, double time = 0.0) const;
   State<1> initialState(const CartesianMesh<1>&&, double = 0.0) const = delete;
 

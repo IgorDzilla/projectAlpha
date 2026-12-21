@@ -17,12 +17,18 @@
 namespace {
 using tomlprocessor::SourceFunction;
 
+/*
+ * Отклоняет виды источника, которые волновой исполнитель не умеет вычислять.
+ */
 void requireEvaluable(const SourceFunction& source, const char* section) {
   if (source.source != "constant" && source.source != "function")
     throw std::invalid_argument(std::string("[") + section +
         "] wave-cli supports only constant and function sources");
 }
 
+/*
+ * Преобразует длину интервала и шаг сетки в проверенное число шагов.
+ */
 std::size_t countSteps(double length, double step, const char* name) {
   const double count = std::round(length / step);
   if (!std::isfinite(count) || count < 1.0 ||
@@ -31,6 +37,9 @@ std::size_t countSteps(double length, double step, const char* name) {
   return static_cast<std::size_t>(count);
 }
 
+/*
+ * Вычисляет источник в точке и отклоняет нечисловой результат.
+ */
 double checkedValue(const SourceFunction& source, double x, double t) {
   const double value = source.evaluate(x, t);
   if (!std::isfinite(value))
@@ -39,6 +48,10 @@ double checkedValue(const SourceFunction& source, double x, double t) {
 }
 } // namespace
 
+/* Собирает узловую волновую задачу и доводит её до конечного времени.
+ * CentralDifference1D вычисляет ускорение, CentralWaveStepper обновляет три
+ * поля состояния, а ExplicitSolver управляет циклом и выводом.
+ */
 WaveRunResult runWave(const tomlprocessor::Config& config,
                       const std::filesystem::path& outputOverride) {
   if (config.problem.type != "wave_1d" || config.solver.method != "explicit_central")
@@ -57,6 +70,8 @@ WaveRunResult runWave(const tomlprocessor::Config& config,
   const std::size_t steps = countSteps(config.domain.t.second - config.domain.t.first, dt, "time");
   if (cells < 2)
     throw std::invalid_argument("[grid] wave-cli needs at least two spatial cells");
+  // Для центральной волновой схемы шаг фиксирован; c*dt/dx <= 1 — её
+  // ограничение устойчивости, проверяемое до создания состояния.
   const WaveEquation1D model(config.parameters.values.at("c"));
   if (dt > dx / model.speed())
     throw std::invalid_argument("[solver] explicit_central requires c*dt/dx <= 1");
@@ -71,9 +86,13 @@ WaveRunResult runWave(const tomlprocessor::Config& config,
   const WaveProblem1D problem(
       [&config, t0](double x) { return checkedValue(config.initials.position, x, t0); },
       [&config, t0](double x) { return checkedValue(config.initials.velocity, x, t0); });
+  // State хранит узловые position, velocity и previous_position: третий
+  // слой нужен трёхслойной формуле в CentralWaveStepper.
   auto initial = problem.initialState(mesh, model, boundary, t0, dt,
                                       config.solver.check_compatibility);
 
+  // ExplicitSolver ведёт время; CentralDifference считает пространственную
+  // разность, а CentralWaveStepper обновляет три поля одним шагом dt.
   ExplicitSolver<1> concrete(
       std::move(initial), std::make_unique<CentralDifference1D>(mesh, model, boundary),
       std::make_unique<CentralWaveStepper>(dt), dt);
@@ -89,6 +108,7 @@ WaveRunResult runWave(const tomlprocessor::Config& config,
   }
   const std::size_t saveEvery = config.output
       ? static_cast<std::size_t>(config.output->save_every) : 1;
+  // Как и у газа, observer получает только принятые состояния для CSV.
   solver.run(config.domain.t.second,
       [&](const State<1>& state) { if (writer) writer->write(state); },
       {saveEvery, steps + 1});

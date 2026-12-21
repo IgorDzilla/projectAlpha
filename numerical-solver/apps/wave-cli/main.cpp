@@ -4,6 +4,9 @@
 #include <stdexcept>
 #include <string>
 
+/*
+ * Читает волновой TOML, запускает runWave() и сообщает итог или ошибку.
+ */
 int main(int argc, char** argv) {
   if (argc == 2 && (std::string(argv[1]) == "--help" || std::string(argv[1]) == "-h")) {
     std::cout << "Usage: wave-cli CONFIG.toml [--output-dir DIRECTORY]\n"

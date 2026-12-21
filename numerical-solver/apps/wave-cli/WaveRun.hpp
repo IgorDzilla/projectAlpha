@@ -11,5 +11,8 @@ struct WaveRunResult {
   std::size_t snapshots;
 };
 
+/*
+ * Собирает волновую задачу, проводит фиксированные шаги и пишет слои CSV.
+ */
 WaveRunResult runWave(const tomlprocessor::Config& config,
                       const std::filesystem::path& outputOverride = {});

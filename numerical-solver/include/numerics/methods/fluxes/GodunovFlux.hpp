@@ -10,11 +10,18 @@ struct GodunovFaceResult {
 // Поток через одну неподвижную грань. Сетки и цикла по времени здесь нет.
 class GodunovFlux {
  public:
+  /*
+   * Создаёт локальный поток с газовой моделью и точным решателем.
+   */
   explicit GodunovFlux(double gamma = 1.4, ExactRiemannOptions options = {})
       : gas_(gamma), riemann_(gamma, options) {}
 
+  /* Решает локальный разрыв и возвращает поток через неподвижную грань.
+   * Получает состояния, подготовленные EulerFaceScheme для этой грани.
+   */
   GodunovFaceResult operator()(const EulerPrimitiveState& left,
                               const EulerPrimitiveState& right) const {
+    // solve() находит волны; sample(S=0) выбирает состояние на грани.
     const auto solution = riemann_.solve(left, right);
     return {gas_.physicalFlux(riemann_.sample(solution, 0.0)), solution.signalSpeed};
   }

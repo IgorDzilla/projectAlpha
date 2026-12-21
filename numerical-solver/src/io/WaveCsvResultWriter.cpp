@@ -4,6 +4,9 @@
 #include <locale>
 #include <stdexcept>
 
+/*
+ * Создаёт CSV для узловой волновой задачи и проверяет выбранные поля.
+ */
 WaveCsvResultWriter::WaveCsvResultWriter(const std::filesystem::path& directory,
                                          std::vector<std::string> fields)
     : fields_(std::move(fields)) {
@@ -24,6 +27,9 @@ WaveCsvResultWriter::WaveCsvResultWriter(const std::filesystem::path& directory,
   csv_ << '\n';
 }
 
+/*
+ * Записывает один принятый слой узловых положений и скоростей.
+ */
 void WaveCsvResultWriter::write(const State<1>& state) {
   if (state.location() != FieldLocation::Node ||
       state.names() != std::vector<std::string>{"position", "velocity", "previous_position"})

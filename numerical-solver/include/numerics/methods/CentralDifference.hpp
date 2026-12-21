@@ -14,6 +14,9 @@
 // Узловая центральная разность для u_tt = c^2 u_xx.
 class CentralDifference1D final : public SpatialOperator<1> {
 public:
+  /*
+   * Связывает узловую сетку, скорость волны и условия Дирихле.
+   */
   CentralDifference1D(const CartesianMesh<1>& mesh, WaveEquation1D model,
                       DirichletBoundary1D boundary)
       : mesh_(&mesh), model_(model), boundary_(std::move(boundary)) {
@@ -21,6 +24,9 @@ public:
       throw std::invalid_argument("Wave mesh needs at least two cells");
   }
 
+  /*
+   * Проверяет три узловых поля и соблюдение граничных значений.
+   */
   void validate(const State<1>& state) const override {
     if (&state.mesh() != mesh_ || state.location() != FieldLocation::Node ||
         state.names() != std::vector<std::string>{"position", "velocity", "previous_position"})
@@ -33,6 +39,9 @@ public:
         throw std::invalid_argument("Wave position disagrees with Dirichlet boundary");
   }
 
+  /*
+   * Заполняет скорость и ускорение по центральной пространственной разности.
+   */
   void evaluate(const State<1>& state, State<1>::Fields& rates) const override {
     validate(state);
     state.validateFields(rates);
@@ -48,11 +57,20 @@ public:
     }
   }
 
+  /*
+   * Отклоняет неподходящий интегратор ExplicitEuler для волнового State.
+   */
   double maxExplicitEulerStep(const State<1>&) const override {
     throw std::logic_error("Use CentralWaveStepper for the wave equation");
   }
 
+  /*
+   * Возвращает устойчивый волновой предел dt=dx/c.
+   */
   double waveStepLimit() const noexcept { return mesh_->step()[0] / model_.speed(); }
+  /*
+   * Устанавливает смещение в крайних узлах нового слоя.
+   */
   void applyBoundary(Field<double, 1>& position, double time) const {
     boundary_.apply(position, time);
   }

@@ -9,11 +9,20 @@
 #include <sstream>
 
 namespace {
+/*
+ * Прерывает проверку CSV при нарушении обязательного условия.
+ */
 void check(bool v,const char* message) { if (!v) throw std::runtime_error(message); }
+/*
+ * Сравнивает записанное число с точным расчётом с относительным допуском.
+ */
 void near(double a,double b,const char* message) {
   check(std::abs(a-b)<1e-10*std::max({1.0,std::abs(a),std::abs(b)}),message);
 }
 }
+/*
+ * Независимо сверяет строки CLI CSV с точным решением конфигурации Торо.
+ */
 int main(int argc,char** argv) {
   try {
     check(argc==3,"expected config and result directory");

@@ -20,6 +20,7 @@ METRICS = ("final_time", "epsilon_n", "tv_numerical", "tv_exact", "tv_plus",
 
 
 def config_text(problem, count, scheme=None, cfl=None):
+    """Создаёт TOML для точного профиля или сеточного расчёта задачи Торо."""
     domain, initial = problem["domain"], problem["initials"]
     count_key = "cells" if scheme else "points"
     method = "finite_volume" if scheme else "exact_riemann"
@@ -145,6 +146,7 @@ def smear(case, reference):
 
 
 def draw_profiles(index, reference, runs, path, window=None):
+    """Строит четыре профиля точного решения и трёх сеточных схем."""
     fig, axes = plt.subplots(2, 2, figsize=(10, 7), sharex=True, layout="constrained")
     fig.suptitle(f"Торо {index}. {TITLES[index]} · N = 200 · CFL = 0,45 · t = {reference.times[-1]:g}")
     for field, ax in zip(FIELDS, axes.flat):
@@ -453,6 +455,7 @@ def part6(cli, problems, output):
 
 
 def main():
+    """Запускает выбранные серии расчётов и сохраняет таблицы и графики."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("series", choices=("part2", "part3", "part4", "part4.2", "part6", "all"),
                         default="part2", nargs="?")

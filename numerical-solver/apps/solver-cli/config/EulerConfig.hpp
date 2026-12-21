@@ -31,6 +31,12 @@ struct EulerConfig {
   std::optional<EulerOutputConfig> output;
 };
 
+/* Проверяет уже разобранную таблицу TOML и возвращает параметры расчёта.
+ * baseDirectory служит основой для относительного output.directory.
+ */
 EulerConfig parseEulerConfig(const toml::table& table,
                              const std::filesystem::path& baseDirectory = ".");
+/*
+ * Читает файл TOML и разрешает пути относительно каталога файла.
+ */
 EulerConfig readEulerConfig(const std::filesystem::path& path);

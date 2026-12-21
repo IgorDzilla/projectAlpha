@@ -6,10 +6,14 @@
 #include <cmath>
 #include <stdexcept>
 
-// Пример адаптера: точный решатель не знает о сетке, а Mesh задаёт точки отбора.
-// Возвращаемый State содержит три Field<double, 1> с примитивными величинами.
+/* Выбирает точное решение на координатах сетки без временных шагов.
+ * Возвращаемый State содержит узловые или центральные примитивные поля.
+ */
 class ExactRiemannFieldSampler {
  public:
+  /*
+   * Решает начальный разрыв один раз и сохраняет результат для выборки.
+   */
   ExactRiemannFieldSampler(EulerPrimitiveState left, EulerPrimitiveState right,
                            double gamma, double discontinuity,
                            double initialTime = 0.0,
@@ -19,8 +23,14 @@ class ExactRiemannFieldSampler {
         solver_(gamma, options),
         solution_(solver_.solve(left, right)) {}
 
+  /*
+   * Возвращает сохранённые параметры волн и звёздных состояний.
+   */
   const RiemannSolution& solution() const noexcept { return solution_; }
 
+  /*
+   * Возвращает точечные rho, u, p в центрах ячеек или узлах.
+   */
   State<1> sample(const Mesh<1>& mesh, double time,
                   FieldLocation location = FieldLocation::CellCenter) const {
     if (!std::isfinite(time) || time < initialTime_ ||
@@ -55,6 +65,9 @@ class ExactRiemannFieldSampler {
                   FieldLocation = FieldLocation::CellCenter) const = delete;
 
  private:
+  /*
+   * Проверяет конечность координаты разрыва или начального времени.
+   */
   static double finite(double value, const char* name) {
     if (!std::isfinite(value)) throw std::invalid_argument(name);
     return value;

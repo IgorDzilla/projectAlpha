@@ -6,6 +6,9 @@
 #include <iostream>
 
 namespace {
+/*
+ * Показывает допустимые аргументы и различие между точным и сеточным режимами.
+ */
 void help() {
   std::cout << "Usage: solver-cli CONFIG.toml [--output-dir DIRECTORY] [--history] [--slope-scale NUMBER]\n"
             << "       [--reconstruction primitive|conservative|characteristic]\n"
@@ -14,12 +17,16 @@ void help() {
             << "The output directory must be empty or new. Without [output], no files are written.\n";
 }
 }
+/* Читает конфигурацию, выбирает режим расчёта и печатает его итог.
+ * Возвращает 0 при успехе, 2 при ошибке аргументов и 1 при исключении.
+ */
 int main(int argc, char** argv) {
   try {
     if (argc==2 && (std::string(argv[1])=="--help" || std::string(argv[1])=="-h")) {
       help(); return 0;
     }
     if (argc < 2) { help(); return 2; }
+    // Чтение и проверка TOML выполняются в EulerConfig.cpp.
     auto config=readEulerConfig(argv[1]);
     FiniteVolumeRunOptions options;
     for (int i = 2; i < argc; ++i) {
@@ -51,6 +58,8 @@ int main(int argc, char** argv) {
     if (!config.grid && (options.history || options.slopeScale != 1 ||
                         options.reconstruction != EulerReconstruction::Primitive))
       throw std::invalid_argument("History, slope scale and reconstruction require a finite-volume calculation");
+    // В v4 есть [grid]: считаем средние по ячейкам шаг за шагом. В v3 сетки
+    // расчёта нет: точное решение один раз выбирается в точках профиля.
     if (config.grid) {
       const auto result = runFiniteVolume(config, options);
       std::cout << std::setprecision(17) << "Completed: t=" << result.finalTime

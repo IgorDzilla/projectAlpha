@@ -19,13 +19,16 @@ struct PressureGuess {
   RiemannGuessType type;
 };
 
+/*
+ * Возвращает локальную акустическую скорость для формул волн.
+ */
 double soundSpeed(const EulerPrimitiveState& state, double gamma) {
   return std::sqrt(gamma * state.pressure / state.density);
 }
 
-// Функция f(p; W_K) имеет две ветви.
-// p > p_K: ударная волна, используются соотношения Ранкина — Гюгонио.
-// p <= p_K: волна разрежения, используются изэнтропические соотношения.
+/* Вычисляет вклад одной волны f_K(p) и производную для метода Ньютона.
+ * При p > p_K использует ударную ветвь, иначе изэнтропическую ветвь веера.
+ */
 WaveFunctionValue evaluateWaveFunction(double pressure,
                                        const EulerPrimitiveState& state,
                                        double gamma) {
@@ -56,8 +59,9 @@ WaveFunctionValue evaluateWaveFunction(double pressure,
   };
 }
 
-// Правило GUESSP выбирает приближение, соответствующее ожидаемой конфигурации
-// волн. Это уменьшает число итераций Ньютона на сильных разрывах.
+/* Выбирает стартовое давление GUESSP для поиска p*.
+ * Линейная оценка и приближения двух вееров/скачков ускоряют сходимость.
+ */
 PressureGuess guessPressure(const EulerPrimitiveState& left,
                             const EulerPrimitiveState& right,
                             double gamma) {
@@ -113,6 +117,9 @@ PressureGuess guessPressure(const EulerPrimitiveState& left,
   return {std::max(estimate, pressureFloor), RiemannGuessType::TwoShocks};
 }
 
+/*
+ * Возвращает плотность за волной при общем давлении p*.
+ */
 double starDensity(const EulerPrimitiveState& state,
                    double pStar,
                    double gamma) {
@@ -128,6 +135,9 @@ double starDensity(const EulerPrimitiveState& state,
          std::pow(pStar / state.pressure, 1.0 / gamma);
 }
 
+/*
+ * Определяет тип и скорости левой волны по p* и u*.
+ */
 RiemannWaveInfo leftWaveInfo(const EulerPrimitiveState& left,
                       double pStar,
                       double uStar,
@@ -152,6 +162,9 @@ RiemannWaveInfo leftWaveInfo(const EulerPrimitiveState& left,
           uStar - aStar};         // граница веера у контактного разрыва
 }
 
+/*
+ * Определяет тип и скорости правой волны по p* и u*.
+ */
 RiemannWaveInfo rightWaveInfo(const EulerPrimitiveState& right,
                        double pStar,
                        double uStar,
@@ -176,6 +189,9 @@ RiemannWaveInfo rightWaveInfo(const EulerPrimitiveState& right,
           uStar + aStar};           // граница веера у контактного разрыва
 }
 
+/*
+ * Вычисляет состояние внутри левого веера по автомодельному лучу S.
+ */
 EulerPrimitiveState sampleLeftFan(const EulerPrimitiveState& left,
                              double S,
                              double gamma) {
@@ -196,6 +212,9 @@ EulerPrimitiveState sampleLeftFan(const EulerPrimitiveState& left,
   };
 }
 
+/*
+ * Вычисляет состояние внутри правого веера по автомодельному лучу S.
+ */
 EulerPrimitiveState sampleRightFan(const EulerPrimitiveState& right,
                               double S,
                               double gamma) {
@@ -218,6 +237,9 @@ EulerPrimitiveState sampleRightFan(const EulerPrimitiveState& right,
 
 }  // namespace
 
+/*
+ * Создаёт локальный решатель с проверенными допуском и лимитом итераций.
+ */
 ExactEulerRiemannSolver::ExactEulerRiemannSolver(double gamma,
                                                ExactRiemannOptions options)
     : gas_(gamma), options_(options) {
@@ -227,6 +249,9 @@ ExactEulerRiemannSolver::ExactEulerRiemannSolver(double gamma,
   }
 }
 
+/* Решает один разрыв между двумя постоянными состояниями газа.
+ * Находит p*, u*, звёздные состояния, типы и скорости волн; сетка не нужна.
+ */
 RiemannSolution ExactEulerRiemannSolver::solve(
     const EulerPrimitiveState& left, const EulerPrimitiveState& right) const {
   ++riemannSolves_; // Один вызов solve(), независимо от числа итераций Ньютона.
@@ -242,6 +267,8 @@ RiemannSolution ExactEulerRiemannSolver::solve(
   if (right.velocity - left.velocity >= vacuumLimit) {
     throw std::domain_error("vacuum is not supported by the exact Riemann solver");
   }
+  // Ищем общее давление p* между волнами. GUESSP даёт старт для Ньютона;
+  // типы волн будут определены уже после нахождения p*.
   const PressureGuess guess = guessPressure(left, right, gamma);
   double pressure = guess.value;
   RiemannSolution result;
@@ -251,6 +278,8 @@ RiemannSolution ExactEulerRiemannSolver::solve(
   result.guessType = guess.type;
   result.initialPressure = guess.value;
 
+  // Совпадение скоростей звёздных областей задаёт уравнение для p*:
+  // f_L(p*) + f_R(p*) + u_R - u_L = 0.
   bool converged = false;
   for (std::size_t iteration = 1; iteration <= options_.maxIterations; ++iteration) {
     const WaveFunctionValue fLeft = evaluateWaveFunction(pressure, left, gamma);
@@ -284,6 +313,7 @@ RiemannSolution ExactEulerRiemannSolver::solve(
       0.5 * (left.velocity + right.velocity + fRight - fLeft);
   result.pStar = pressure;
   result.uStar = uStar;
+  // По обе стороны контакта одинаковы p* и u*, но плотности могут различаться.
   result.starLeft = {starDensity(left, pressure, gamma), uStar, pressure};
   result.starRight = {starDensity(right, pressure, gamma), uStar, pressure};
   result.leftWave = leftWaveInfo(left, pressure, uStar, gamma);
@@ -304,6 +334,9 @@ RiemannSolution ExactEulerRiemannSolver::solve(
   return result;
 }
 
+/* Выбирает состояние найденного решения на автомодельном луче S.
+ * Для неподвижной грани S=0; для профиля S=(x-x0)/(t-t0).
+ */
 EulerPrimitiveState ExactEulerRiemannSolver::sample(const RiemannSolution& solution,
                                           double S) const {
   if (!std::isfinite(S)) {
@@ -362,6 +395,9 @@ EulerPrimitiveState ExactEulerRiemannSolver::sample(const RiemannSolution& solut
   return checkedFan(sampleRightFan(solution.right, S, gas_.gamma()));
 }
 
+/*
+ * Возвращает текстовое имя типа волны для вывода и отчётов.
+ */
 std::string_view toString(RiemannWaveType type) {
   switch (type) {
     case RiemannWaveType::Shock:
@@ -372,6 +408,9 @@ std::string_view toString(RiemannWaveType type) {
   return "unknown";
 }
 
+/*
+ * Возвращает текстовое имя начальной оценки давления GUESSP.
+ */
 std::string_view toString(RiemannGuessType type) {
   switch (type) {
     case RiemannGuessType::Linearized:

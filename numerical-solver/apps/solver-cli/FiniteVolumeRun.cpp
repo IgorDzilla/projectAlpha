@@ -1,9 +1,4 @@
 #include "FiniteVolumeRun.hpp"
-#include "numerics/integrators/ExplicitEuler.hpp"
-#include "numerics/io/CsvResultWriter.hpp"
-#include "numerics/methods/FiniteVolume.hpp"
-#include "numerics/problems/RiemannProblem1D.hpp"
-#include "numerics/solvers/ExplicitSolver.hpp"
 
 #include <chrono>
 #include <algorithm>
@@ -14,7 +9,16 @@
 #include <limits>
 #include <sstream>
 
+#include "numerics/integrators/ExplicitEuler.hpp"
+#include "numerics/io/CsvResultWriter.hpp"
+#include "numerics/methods/FiniteVolume.hpp"
+#include "numerics/problems/RiemannProblem1D.hpp"
+#include "numerics/solvers/ExplicitSolver.hpp"
+
 namespace {
+/* Создаёт схему реконструкции по имени из TOML.
+ * Поток для всех трёх схем позже вычисляет FiniteVolume через GodunovFlux.
+ */
 std::unique_ptr<EulerFaceScheme> makeScheme(const std::string& name, double slopeScale,
     EulerReconstruction variables) {
   if (name == "godunov") return std::make_unique<GodunovScheme>();
@@ -99,21 +103,32 @@ State<1> entropyState(const CartesianMesh<1>& mesh, double time, double gamma) {
     state.component(2)[i] = 1 / (gamma - 1) + 0.5 * state.component(0)[i]; // p = 1
   return state;
 }
-}
+}  // namespace
 
+/* Собирает сеточный расчёт и доводит его до c.tEnd.
+ * Создаёт сетку, начальные средние, оператор, интегратор и CSV-наблюдатель;
+ * после завершения сравнивает плотность с точным эталоном.
+ */
 FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptions options) {
   if (options.history && !c.output)
     throw std::invalid_argument("--history requires an output directory");
+  // Сетка должна жить дольше всех объектов, которые хранят ссылку на неё.
   const auto& grid = c.grid.value();
-  const CartesianMesh<1> mesh({c.xMin}, {(c.xMax-c.xMin)/grid.cells}, {grid.cells});
-  const auto boundary = grid.boundary == "periodic" ? EulerBoundary::Periodic : EulerBoundary::Transmissive;
-  auto spatial = std::make_unique<FiniteVolume>(mesh, c.gamma, grid.cfl, c.exact,
-                                               makeScheme(grid.scheme,options.slopeScale,options.reconstruction), boundary);
+  const CartesianMesh<1> mesh({c.xMin}, {(c.xMax - c.xMin) / grid.cells},
+                              {grid.cells});
+  const auto boundary = grid.boundary == "periodic"
+                            ? EulerBoundary::Periodic
+                            : EulerBoundary::Transmissive;
+  auto spatial = std::make_unique<FiniteVolume>(
+      mesh, c.gamma, grid.cfl, c.exact,
+      makeScheme(grid.scheme, options.slopeScale, options.reconstruction), boundary);
+  // После передачи оператора решателю читаем его счётчики через эту ссылку.
   const auto& diagnostics = *spatial;
   auto initial = c.entropyWave ? entropyState(mesh, c.tStart, c.gamma)
       : RiemannProblem1D(c.left, c.right, c.discontinuity, c.gamma).initialState(mesh, c.tStart);
   ExplicitSolver<1> solver(std::move(initial), std::move(spatial),
-                           std::make_unique<ExplicitEuler<1>>(), std::numeric_limits<double>::max());
+                           std::make_unique<ExplicitEuler<1>>(),
+                           std::numeric_limits<double>::max());
 
   const std::uint64_t riemannPerStep = static_cast<std::uint64_t>(grid.cells)
       + (boundary == EulerBoundary::Transmissive ? 1 : 0);
@@ -121,12 +136,14 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
       ? 2 * static_cast<std::uint64_t>(grid.cells) : 0;
   const std::uint64_t fluxesPerStep = riemannPerStep + predictorFluxes;
 
+  // Без [output] расчёт выполняется в памяти. Для --history нужен каталог вывода.
   std::unique_ptr<CsvResultWriter> writer;
   std::ofstream meta;
   std::ofstream history;
   std::optional<RiemannSolution> historyReference;
   if (c.output) {
-    writer = std::make_unique<CsvResultWriter>(c.output->directory, c.gamma, c.output->fields);
+    writer = std::make_unique<CsvResultWriter>(c.output->directory, c.gamma,
+                                               c.output->fields);
     meta.exceptions(std::ios::failbit | std::ios::badbit);
     meta.open(c.output->directory / "run.txt");
     meta << std::setprecision(17)
@@ -188,6 +205,7 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
       };
     }
     const auto start = std::chrono::steady_clock::now();
+    // run() сам подбирает dt по CFL и повторяет шаги до точного c.tEnd.
     solver.run(c.tEnd,observer);
     const auto finishTime = std::chrono::steady_clock::now();
     integrationSeconds = std::chrono::duration<double>(finishTime - start).count();
@@ -197,8 +215,9 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
     }
   } catch (const std::exception& e) {
     std::ostringstream message;
-    message << std::setprecision(17) << "finite-volume run after t=" << solver.state().time()
-            << ": " << e.what();
+    message << std::setprecision(17)
+            << "finite-volume run after t=" << solver.state().time() << ": "
+            << e.what();
     if (writer) meta << "error=" << message.str() << '\n';
     saveLayer(solver.state());
     finish("failed");
@@ -207,6 +226,7 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
   try {
     // При периодических границах на стыке возникает ещё один разрыв.
     // Эталон одного распада применим к тестам Торо со свободным выходом.
+    // Эталон служит только для диагностики и не влияет на обновление ячеек.
     const double elapsed = solver.state().time() - c.tStart;
     if (c.entropyWave) {
       metrics = compareDensity(solver.state().component(0), entropyDensity(mesh, elapsed));
@@ -225,7 +245,8 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
   } catch (const std::exception& e) {
     if (writer) meta << "error=density reference: " << e.what() << '\n';
     finish("reference_failed");
-    throw std::runtime_error(std::string("Final density reference: ") + e.what());
+    throw std::runtime_error(std::string("Final density reference: ") +
+                             e.what());
   }
   finish("complete");
   return {solver.state().time(), diagnostics.replacements(), metrics, integrationSeconds,

@@ -23,13 +23,34 @@ struct EulerFlux {
 // Только физика одного состояния: без сетки, граничных условий и шага по времени.
 class EulerEquations {
  public:
+  /*
+   * Создаёт модель идеального газа с показателем адиабаты gamma > 1.
+   */
   explicit EulerEquations(double gamma = 1.4);
+  /*
+   * Возвращает показатель адиабаты модели.
+   */
   double gamma() const noexcept { return gamma_; }
 
+  /*
+   * Проверяет физическую допустимость примитивного состояния.
+   */
   void validate(const EulerPrimitiveState& state) const;
+  /*
+   * Переводит (rho,u,p) в сохраняемые (rho,rho*u,E).
+   */
   EulerConservativeState toConservative(const EulerPrimitiveState& state) const;
+  /*
+   * Восстанавливает (rho,u,p) из сохраняемых переменных.
+   */
   EulerPrimitiveState toPrimitive(const EulerConservativeState& state) const;
+  /*
+   * Возвращает скорость звука sqrt(gamma*p/rho).
+   */
   double soundSpeed(const EulerPrimitiveState& state) const;
+  /*
+   * Возвращает физический поток данного состояния.
+   */
   EulerFlux physicalFlux(const EulerPrimitiveState& state) const;
   std::uint64_t physicalFluxEvaluations() const noexcept { return physicalFluxEvaluations_; }
 

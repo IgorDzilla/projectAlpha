@@ -18,6 +18,9 @@ struct EulerFaces {
   std::size_t replacements = 0;
 };
 
+/*
+ * Готовит левое и правое состояния для всех граней сетки.
+ */
 class EulerFaceScheme {
 public:
   explicit EulerFaceScheme(double slopeScale = 1.0,
@@ -28,20 +31,27 @@ public:
     reconstructionName(variables);
   }
   virtual ~EulerFaceScheme() = default;
-  // Буфер содержит N физических ячеек и по две фиктивные с каждого края.
+  /*
+   * Собирает состояния граней из N ячеек и одной фиктивной с каждого края.
+   */
   EulerFaces prepare(const std::vector<EulerPrimitiveState>& padded,
                      EulerBoundary boundary, const EulerEquations& gas,
                      double dx, double dt) const;
 protected:
   double slopeScale_;
   EulerReconstruction variables_;
-  // Пределы одной ячейки на её левой и правой границах.
+  /*
+   * Возвращает состояния одной ячейки на её левой и правой границах.
+   */
   virtual EulerFaceStates edges(const EulerPrimitiveState& prev,
       const EulerPrimitiveState& cell, const EulerPrimitiveState& next,
       const EulerEquations& gas, double dtOverDx, std::size_t& replacements) const = 0;
 };
 
 class GodunovScheme final : public EulerFaceScheme {
+  /*
+   * Передаёт постоянное состояние ячейки на обе её границы.
+   */
   EulerFaceStates edges(const EulerPrimitiveState&, const EulerPrimitiveState& cell,
       const EulerPrimitiveState&, const EulerEquations&, double, std::size_t&) const override {
     return {cell, cell};
@@ -52,6 +62,9 @@ class GodunovKolganScheme final : public EulerFaceScheme {
 public:
   using EulerFaceScheme::EulerFaceScheme;
 private:
+  /*
+   * Ограничивает наклон и восстанавливает состояния на границах ячейки.
+   */
   EulerFaceStates edges(const EulerPrimitiveState&, const EulerPrimitiveState&,
       const EulerPrimitiveState&, const EulerEquations&, double, std::size_t&) const override;
 };
@@ -60,6 +73,9 @@ class GodunovKolganRodionovScheme final : public EulerFaceScheme {
 public:
   using EulerFaceScheme::EulerFaceScheme;
 private:
+  /*
+   * Прогнозирует и восстанавливает состояния на половине шага.
+   */
   EulerFaceStates edges(const EulerPrimitiveState&, const EulerPrimitiveState&,
       const EulerPrimitiveState&, const EulerEquations&, double, std::size_t&) const override;
 };

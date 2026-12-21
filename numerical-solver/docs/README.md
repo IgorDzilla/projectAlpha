@@ -22,6 +22,8 @@ flowchart LR
     Solver --> Writer["CsvResultWriter"]
 ```
 
+Пошаговые цепочки с переходами к строкам исходников: [Годунов — Колган](godunov-kolgan-chain.md) · [Годунов — Колган — Родионов](godunov-kolgan-rodionov-chain.md).
+
 | Модуль | За что отвечает | Где читать |
 | --- | --- | --- |
 | `apps/solver-cli/` | Аргументы, газовый TOML v3/v4, точный профиль или сеточный расчёт, запись результатов | [Запуск](running.md) |
