@@ -54,6 +54,7 @@ endif()
 add_library(euler-app STATIC
   apps/solver-cli/config/EulerConfig.cpp
   apps/solver-cli/FiniteVolumeRun.cpp
+  apps/solver-cli/RiemannFluxFactory.cpp
   apps/solver-cli/EulerRun.cpp
 )
 target_include_directories(euler-app PUBLIC apps/solver-cli "${TOML_INCLUDE_DIR}")

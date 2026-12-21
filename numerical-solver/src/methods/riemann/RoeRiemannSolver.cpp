@@ -39,11 +39,12 @@ double entropyFixedSpeed(double roeSpeed, double leftSpeed, double rightSpeed) {
 }
 
 RoeRiemannSolver::RoeRiemannSolver(double gamma, bool entropyFix)
-    : gas_(gamma), entropyFix_(entropyFix) {}
+    : RiemannFlux(gamma), entropyFix_(entropyFix) {}
 
 // CHECK: RIEMANN_ROE
-EulerFlux RoeRiemannSolver::flux(const EulerPrimitiveState& left,
-                                const EulerPrimitiveState& right) const {
+FaceFluxResult RoeRiemannSolver::operator()(const EulerPrimitiveState& left,
+                                             const EulerPrimitiveState& right) const {
+  ++solves_;
   const auto [leftFlux, leftSound] = evaluateSide(gas_, left, "left");
   const auto [rightFlux, rightSound] = evaluateSide(gas_, right, "right");
   const double gammaMinusOne = gas_.gamma() - 1.0;
@@ -115,5 +116,10 @@ EulerFlux RoeRiemannSolver::flux(const EulerPrimitiveState& left,
       !std::isfinite(result.energy))
     throw std::runtime_error("Non-finite Roe flux");
 
-  return result;
+  const double signalSpeed = std::max({std::abs(left.velocity) + leftSound,
+                                       std::abs(right.velocity) + rightSound,
+                                       std::abs(velocity) + sound});
+  if (!std::isfinite(signalSpeed))
+    throw std::runtime_error("Non-finite Roe signal speed");
+  return {result, signalSpeed};
 }

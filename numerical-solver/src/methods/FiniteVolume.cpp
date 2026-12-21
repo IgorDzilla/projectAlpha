@@ -1,4 +1,5 @@
 #include "numerics/methods/FiniteVolume.hpp"
+#include "numerics/methods/fluxes/GodunovFlux.hpp"
 
 #include <algorithm>
 #include <sstream>
@@ -21,7 +22,14 @@ std::string context(const char* what, std::size_t id, double time) {
 FiniteVolume::FiniteVolume(const CartesianMesh<1>& mesh, double gamma,
                          double cfl, ExactRiemannOptions options,
                          std::unique_ptr<EulerFaceScheme> scheme, EulerBoundary boundary)
-    : mesh_(mesh), gas_(gamma), flux_(gamma, options), cfl_(cfl),
+    : FiniteVolume(mesh, std::make_unique<GodunovFlux>(gamma, options), cfl,
+                   std::move(scheme), boundary) {}
+
+FiniteVolume::FiniteVolume(const CartesianMesh<1>& mesh, std::unique_ptr<RiemannFlux> flux,
+                           double cfl, std::unique_ptr<EulerFaceScheme> scheme,
+                           EulerBoundary boundary)
+    : mesh_(mesh), gas_(flux ? flux->gamma() : throw std::invalid_argument("Missing Riemann flux")),
+      flux_(std::move(flux)), cfl_(cfl),
       scheme_(std::move(scheme)), boundary_(boundary) {
   if (!scheme_) throw std::invalid_argument("Missing Euler face scheme");
   if (!std::isfinite(cfl_) || cfl_ <= 0.0)
@@ -102,7 +110,7 @@ void FiniteVolume::evaluateForStep(const State<1>& state, double dt, State<1>::F
     msg << "step at t=" << state.time() << ": " << e.what();
     throw std::runtime_error(msg.str());
   }
-  // Граней n+1. GodunovFlux решает локальный разрыв на каждой грани;
+  // Граней n+1. RiemannFlux решает локальный разрыв на каждой грани;
   // при периодической границе последняя грань совпадает с первой.
   std::vector<EulerFlux> fluxes(n+1);
   for (std::size_t f = 0; f <= n; ++f) {
@@ -111,7 +119,7 @@ void FiniteVolume::evaluateForStep(const State<1>& state, double dt, State<1>::F
       break;
     }
     const auto& pair = states.faces[f];
-    try { fluxes[f] = flux_(pair.left, pair.right).flux; }
+    try { fluxes[f] = (*flux_)(pair.left, pair.right).flux; }
     catch (const std::exception& e) {
       throw std::runtime_error(context("face", f, state.time()) + e.what());
     }

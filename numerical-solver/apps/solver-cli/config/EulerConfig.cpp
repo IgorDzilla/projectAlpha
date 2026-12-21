@@ -1,4 +1,5 @@
 #include "EulerConfig.hpp"
+#include "RiemannFluxFactory.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -215,8 +216,8 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
     if (scheme != "godunov" && scheme != "godunov_kolgan" && scheme != "godunov_kolgan_rodionov")
       fail("solver.scheme","expected godunov, gk (godunov_kolgan) or gkr (godunov_kolgan_rodionov)");
     const auto flux = solver.contains("flux") ? string(*solver.get("flux"),"solver.flux") : "exact";
-    if (flux != "exact")
-      fail("solver.flux","unsupported '" + flux + "'; available: exact");
+    if (!supportsRiemannFlux(flux))
+      fail("solver.flux","unsupported '" + flux + "'; available: exact, roe, roe_nofix");
     const auto cfl = number(solver,"cfl","solver");
     if (cfl <= 0) fail("solver.cfl","must be positive");
     const auto& boundaries = table(root,"boundaries","root");

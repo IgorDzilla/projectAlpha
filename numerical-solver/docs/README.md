@@ -16,7 +16,9 @@
 flowchart TD
     A["solver-cli · v3"] --> B["EulerRun"] --> R["ExactEulerRiemannSolver"]
     C["solver-cli · v4"] --> D["FiniteVolumeRun"] --> E["ExplicitSolver"]
-    E --> F["ExplicitEuler и FiniteVolume"] --> G["GodunovFlux"] --> R
+    E --> F["ExplicitEuler и FiniteVolume"] --> Face["RiemannFlux"]
+    Face -->|exact| G["GodunovFlux"] --> R
+    Face -->|roe, roe_nofix| Roe["RoeRiemannSolver"] --> M
     H["cross-cli"] --> I["CrossRun"] --> J["CrossProblem1D и CrossState"]
     J --> K["CrossStepper"] --> L["CrossMetrics"]
     I -->|эталон после цикла| R

@@ -101,6 +101,41 @@ with tempfile.TemporaryDirectory() as temp:
         assert meta["scheme"] == full and meta["flux"] == "exact"
     assert "flux=exact" in (root/"godunov"/"run.txt").read_text()
 
+    # Меняем только поток. На Торо-1 трансзвуковое разрежение различает режимы Роу.
+    transonic = (fixture.parent / "roe_toro1.toml").read_text()
+    for scheme in schemes:
+        errors = {}
+        for flux in ("exact", "roe", "roe_nofix"):
+            text = transonic.replace('"godunov"', f'"{scheme}"').replace('"roe"', f'"{flux}"')
+            name = scheme + "-" + flux
+            result = run(text, name)
+            assert result.returncode == 0, result.stderr
+            meta = dict(line.split("=", 1) for line in (root/name/"run.txt").read_text().splitlines())
+            assert meta["flux"] == flux and meta["scheme"] == scheme
+            assert meta["status"] == "complete" and float(meta["final_time"]) == .2
+            cells, steps = int(meta["cells"]), int(meta["accepted_steps"])
+            faces = (cells + 1) * steps
+            predictor = 2 * cells * steps if scheme == "godunov_kolgan_rodionov" else 0
+            assert int(meta["riemann_solves"]) == faces
+            assert int(meta["physical_flux_evaluations"]) == predictor + faces * (1 if flux == "exact" else 2)
+            assert "operation_counts_match=1" in result.stdout
+            errors[flux] = float(meta["epsilon_n"])
+        assert len(set(errors.values())) == 3, errors
+        if scheme == "godunov":
+            assert errors["roe"] < errors["roe_nofix"], errors
+
+    # На сильном разрежении чистый Роу теряет положительность. CLI сохраняет
+    # последний допустимый слой и не выдаёт прерванный расчёт за успешный.
+    expansion = transonic.replace('"toro1"', '"toro2"').replace("0.2]", "0.15]")
+    failed = run(expansion, "roe-expansion")
+    assert failed.returncode != 0 and "cell " in failed.stderr, failed.stderr
+    meta = dict(line.split("=", 1) for line in (root/"roe-expansion"/"run.txt").read_text().splitlines())
+    assert meta["status"] == "failed" and meta["flux"] == "roe"
+    with (root/"roe-expansion"/"solution.csv").open() as stream:
+        rows = list(csv.DictReader(stream))
+    assert float(rows[-1]["time"]) == float(meta["final_time"]) < .15
+    assert all(float(row["density"]) > 0 and float(row["pressure"]) > 0 for row in rows)
+
     def reject(original, replacement, field, anchor=None):
         assert original in exam
         text = exam.replace(original, replacement, 1)

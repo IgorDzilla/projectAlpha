@@ -47,7 +47,11 @@ int main() {
     checkInvalidState(roe, uniform, {1.0, 0.0, -1.0}, "right");
     checkInvalidState(roe, uniform,
                       {1.0, std::numeric_limits<double>::quiet_NaN(), 1.0}, "right");
-    checkFlux(roe.flux(uniform, uniform), gas.physicalFlux(uniform), 1e-12,
+    const RiemannFlux& face = roe;
+    const auto result = face(uniform, uniform);
+    near(result.signalSpeed, std::abs(uniform.velocity) + gas.soundSpeed(uniform),
+         1e-12, "Uniform signal speed");
+    checkFlux(result.flux, gas.physicalFlux(uniform), 1e-12,
               "Consistency with the physical flux");
 
     // Числа приведены в §17.7 с четырьмя знаками после запятой.

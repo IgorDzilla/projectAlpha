@@ -1,4 +1,5 @@
 #include "FiniteVolumeRun.hpp"
+#include "RiemannFluxFactory.hpp"
 #include "config/EulerConfig.hpp"
 #include "numerics/methods/FiniteVolume.hpp"
 #include "numerics/problems/RiemannProblem1D.hpp"
@@ -90,12 +91,13 @@ void constantAndContact() {
 }
 // На периодической сетке граничные потоки взаимно уничтожаются.
 // CHECK: TEST_CONSERVATION
-void periodicConservation(std::unique_ptr<EulerFaceScheme> scheme) {
+void periodicConservation(std::unique_ptr<EulerFaceScheme> scheme, const char* flux) {
   CartesianMesh<1> mesh({0}, {1.0/64}, {64});
   const auto initial = RiemannProblem1D({1,0.4,1}, {0.6,-0.1,0.5}, 0.5).initialState(mesh);
   const auto totals = integral(initial);
-  auto op = std::make_unique<FiniteVolume>(mesh, 1.4, 0.4, ExactRiemannOptions{},
+  auto op = std::make_unique<FiniteVolume>(mesh, makeRiemannFlux(flux, 1.4), 0.4,
                                            std::move(scheme), EulerBoundary::Periodic);
+  const auto& diagnostics = *op;
   ExplicitSolver<1> solver(initial, std::move(op), std::make_unique<ExplicitEuler<1>>(), 1);
   std::size_t layers = 0;
   solver.run(0.1, [&](const State<1>& layer) {
@@ -107,6 +109,8 @@ void periodicConservation(std::unique_ptr<EulerFaceScheme> scheme) {
   });
   check(solver.acceptedSteps() > 1 && layers == solver.acceptedSteps() + 1,
         "conservation must be checked at every step");
+  check(diagnostics.riemannSolves() == mesh.cellCount() * solver.acceptedSteps(),
+        "periodic interface counted twice");
   check(std::abs(solver.state().component(0)[32] - initial.component(0)[32]) > 1e-6,
         "periodic test profile did not evolve");
 }
@@ -394,9 +398,11 @@ int main(int argc, char** argv) {
     projection(); densityMetricsTest(); checkSchemes(); checkReconstructionVariants();
     checkPairedFallback(); checkToro2();
     constantAndContact(); balanceAndCache(config); failureIsAtomic(config);
-    periodicConservation(std::make_unique<GodunovScheme>());
-    periodicConservation(std::make_unique<GodunovKolganScheme>());
-    periodicConservation(std::make_unique<GodunovKolganRodionovScheme>());
+    for (const char* flux : {"exact", "roe", "roe_nofix"}) {
+      periodicConservation(std::make_unique<GodunovScheme>(), flux);
+      periodicConservation(std::make_unique<GodunovKolganScheme>(), flux);
+      periodicConservation(std::make_unique<GodunovKolganRodionovScheme>(), flux);
+    }
     // Полный расчёт Сода на двух сетках проходит через ExplicitSolver.run().
     // Ошибка плотности на более мелкой сетке должна уменьшиться.
     const double coarse=sodError(config,config.points/2), fine=sodError(config,config.points);

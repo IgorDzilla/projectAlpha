@@ -1,5 +1,6 @@
 #include "../RunTiming.hpp"
 #include "FiniteVolumeRun.hpp"
+#include "RiemannFluxFactory.hpp"
 
 #include <chrono>
 #include <algorithm>
@@ -18,7 +19,7 @@
 
 namespace {
 /* Создаёт схему реконструкции по имени из TOML.
- * Поток для всех трёх схем позже вычисляет FiniteVolume через GodunovFlux.
+ * Выбор потока не зависит от реконструкции.
  */
 std::unique_ptr<EulerFaceScheme> makeScheme(const std::string& name, double slopeScale,
     EulerReconstruction variables) {
@@ -115,15 +116,15 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
     throw std::invalid_argument("--history requires an output directory");
   // Сетка должна жить дольше всех объектов, которые хранят ссылку на неё.
   const auto& grid = c.grid.value();
-  if (grid.flux != "exact")
-    throw std::invalid_argument("Unsupported solver.flux: " + grid.flux);
+  auto flux = makeRiemannFlux(grid.flux, c.gamma, c.exact);
+  const auto physicalPerFace = flux->physicalFluxesPerSolve();
   const CartesianMesh<1> mesh({c.xMin}, {(c.xMax - c.xMin) / grid.cells},
                               {grid.cells});
   const auto boundary = grid.boundary == "periodic"
                             ? EulerBoundary::Periodic
                             : EulerBoundary::Transmissive;
   auto spatial = std::make_unique<FiniteVolume>(
-      mesh, c.gamma, grid.cfl, c.exact,
+      mesh, std::move(flux), grid.cfl,
       makeScheme(grid.scheme, options.slopeScale, options.reconstruction), boundary);
   // После передачи оператора решателю читаем его счётчики через эту ссылку.
   const auto& diagnostics = *spatial;
@@ -137,7 +138,7 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
       + (boundary == EulerBoundary::Transmissive ? 1 : 0);
   const std::uint64_t predictorFluxes = grid.scheme == "godunov_kolgan_rodionov"
       ? 2 * static_cast<std::uint64_t>(grid.cells) : 0;
-  const std::uint64_t fluxesPerStep = riemannPerStep + predictorFluxes;
+  const std::uint64_t fluxesPerStep = riemannPerStep * physicalPerFace + predictorFluxes;
 
   // Без [output] расчёт выполняется в памяти. Для --history нужен каталог вывода.
   std::unique_ptr<CsvResultWriter> writer;

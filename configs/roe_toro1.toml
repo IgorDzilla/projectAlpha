@@ -1,0 +1,30 @@
+# Зачётный Торо-1 с трансзвуковым разрежением. Для сравнения укажите roe_nofix.
+config_version = 4
+
+[problem]
+type = "euler_1d"
+
+[parameters]
+gamma = 1.4
+
+[domain]
+x = [0.0, 1.0]
+t = [0.0, 0.2]
+
+[grid]
+cells = 200
+
+[initials]
+type = "toro1"
+
+[boundaries.left]
+type = "transmissive"
+
+[boundaries.right]
+type = "transmissive"
+
+[solver]
+method = "finite_volume"
+scheme = "godunov"
+flux = "roe"
+cfl = 0.4
