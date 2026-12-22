@@ -521,23 +521,75 @@ $N=200$, $t=0{,}2$.
 \end{columns}
 \end{frame}
 
-\begin{frame}{Сходимость при сгущении сетки}
-При $t=0{,}2$ и $\symup{CFL}=0{,}9$ оцениваем порядок по ошибкам плотности на крайних сетках $\bar p=\tfrac14\log_2(L_1(50)/L_1(800))$.
-\begin{center}
-\renewcommand{\arraystretch}{1.18}
-\begin{tabular*}{.97\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
-$N$ & Сод & \key{Торо-1, Роу} & Торо-1 без поправки\\[2pt]
-\hline
-$50$  & $0{,}01871$ & $0{,}01586$ & $0{,}01660$\\
-$100$ & $0{,}01319$ & $0{,}01210$ & $0{,}01307$\\
-$200$ & $0{,}00887$ & $0{,}00794$ & $0{,}00907$\\
-$400$ & $0{,}00565$ & $0{,}00558$ & $0{,}00680$\\
-$800$ & $0{,}00356$ & $0{,}00370$ & $0{,}00500$\\
-\hline
-$\bar p$ & $0{,}60$ & $\color{sea}0{,}52$ & $0{,}43$
-\end{tabular*}
-\end{center}
-На Торо-1 поправка снижает ошибку на всех пяти сетках. На Соде оба варианта дают одинаковую ошибку.
+% Читаем исходные ошибки без округления. Ключ — задача, поток и число ячеек.
+\ExplSyntaxOn
+\ior_new:N \g_roe_errors_ior
+\ior_open:Nn \g_roe_errors_ior {data/errors.csv}
+\ior_str_map_inline:Nn \g_roe_errors_ior {
+  \seq_set_split:Nnn \l_tmpa_seq {,} {#1}
+  \str_if_eq:eeT {\seq_item:Nn \l_tmpa_seq {6}} {complete} {
+    \cs_set:cpx {err/\seq_item:Nn \l_tmpa_seq {1}/\seq_item:Nn \l_tmpa_seq {5}/\seq_item:Nn \l_tmpa_seq {2}}
+      {\seq_item:Nn \l_tmpa_seq {7}}
+  }
+}
+\ior_close:N \g_roe_errors_ior
+\ExplSyntaxOff
+% МНК для x = log2(N/200) = -2,-1,0,1,2. Среднее x = 0, сумма x^2 = 10.
+% Порядок равен -sum(x*y)/10, где y = log2(L1). Прямая проходит через (0,mean(y)).
+\newcommand{\fitorder}[2]{%
+  \def\errat##1{\csname err/#1/##1\endcsname}%
+  \edef#2{\fpeval{(2*ln(\errat{50}/\errat{800})+ln(\errat{100}/\errat{400}))/(10*ln(2))}}%
+  \edef\miderror{\fpeval{(\errat{50}*\errat{100}*\errat{200}*\errat{400}*\errat{800})^(1/5)}}%
+  \expandafter\edef\csname fit/#1\endcsname{(50,\fpeval{\miderror*4^(#2)}) (800,\fpeval{\miderror/4^(#2)})}%
+  \expandafter\edef\csname points/#1\endcsname{(50,\errat{50}) (100,\errat{100}) (200,\errat{200}) (400,\errat{400}) (800,\errat{800})}%
+  \typeout{Order of #1: #2}}
+\fitorder{sod/roe}{\sodorder}
+\fitorder{toro1/roe}{\fixorder}
+\fitorder{toro1/roe_nofix}{\raworder}
+\newcommand{\orderplot}[4]{%
+  \edef\plotdata{\noexpand\addplot[#2,#3,line width=1.1pt,no marks] coordinates {\csname fit/#1\endcsname};
+    \noexpand\addplot[#2,only marks,mark=#4,mark size=2.3pt,mark options={solid,fill=paper,line width=1pt}] coordinates {\csname points/#1\endcsname};}%
+  \plotdata}
+\newcommand{\orderlabel}[1]{$p=\pgfmathprintnumber[fixed,precision=3,use comma]{#1}$}
+\pgfplotsset{orderaxis/.style={
+ width=6.24cm,height=4.24cm,axis lines=left,axis line style={quiet},
+ xmin=42,xmax=995,ymin=.003,ymax=.023,
+ xtick={50,100,200,400,800},xticklabels={50,100,200,400,800},
+ ytick={.004,.008,.016},yticklabels={{0{,}004},{0{,}008},{0{,}016}},
+ tick align=outside,minor tick num=0,tick label style={font=\small},
+ grid=major,grid style={ink!14!paper},major tick length=2pt,
+ xlabel={$N$},ylabel={$L_1$},ylabel style={rotate=-90},
+ xlabel style={at={(axis description cs:1.01,0)},anchor=west},
+ ylabel style={at={(axis description cs:0,1.02)},anchor=south},
+}}
+\begin{frame}{Порядок сходимости по пяти сеткам}
+Прямые строим методом наименьших квадратов.\\
+В модели $\log_2 L_1 \approx b-p\log_2 N$ наклон равен $-p$.
+\par\vspace{2mm}
+\begin{columns}[onlytextwidth,t]
+\column{.49\linewidth}
+\centering
+\textbf{Сод}\\
+\begin{tikzpicture}
+\begin{loglogaxis}[orderaxis]
+\orderplot{sod/roe}{ink}{solid}{*}
+\end{loglogaxis}
+\end{tikzpicture}
+\par\small
+Оба варианта Роу \quad\orderlabel{\sodorder}
+\column{.49\linewidth}
+\centering
+\textbf{Торо-1}\\
+\begin{tikzpicture}
+\begin{loglogaxis}[orderaxis]
+\orderplot{toro1/roe_nofix}{rust}{dashed}{square*}
+\orderplot{toro1/roe}{sea}{solid}{*}
+\end{loglogaxis}
+\end{tikzpicture}
+\par\small
+\textcolor{sea}{С поправкой \quad\orderlabel{\fixorder}}\\
+\textcolor{rust}{Без поправки \quad\orderlabel{\raworder}}
+\end{columns}
 \end{frame}
 
 \begin{frame}{Торо-5. Почти неподвижный контакт}
