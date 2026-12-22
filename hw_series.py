@@ -213,6 +213,9 @@ if __name__ == "__main__":
     if args.action in ("run", "calculate"):
         run_transport(args.hw)
         run_gas(args.hw)
+        if "maccormack" in args.hw:
+            from hw_maccormack import pressure_history
+            pressure_history(z.RAW / "diagnostics")
     if args.action in ("run", "collect"):
         collect_gas(args.hw)
     if args.action in ("run", "collect", "plot"):

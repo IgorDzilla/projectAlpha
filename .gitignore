@@ -67,3 +67,4 @@ config-test-results/
 !/results/hw/**/
 !/results/hw/**/*.png
 !/results/hw/*/extra.csv
+/slurm-alpha-*.log

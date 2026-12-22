@@ -127,10 +127,20 @@ def sod(folder, rows):
                        number((peak/left-1)*100, 2), number(band["right_shock"], 2),
                        number(band["contact"], 2)))
 
+    plot_diagnostics(rows, pressure_history(folder))
+    return macro("sodWidths", widths)
+
+
+def pressure_history(folder):
+    folder.mkdir(parents=True, exist_ok=True)
     alt = gas("maccormack", "maccormack_k0", "sod", 200,
               options=(("kappa", 0), ("alternate", True)))
     case = diagnostic(folder, "alt", hw.gas_config(alt), history=True)
-    steps = hw.read_rows(case.directory / "history.csv")[1:]
+    return case.directory / "history.csv"
+
+
+def plot_diagnostics(rows, history):
+    steps = hw.read_rows(history)[1:]
     pred = [float(r["min_predictor_pressure"]) for r in steps]
     corr = [float(r["min_pressure"]) for r in steps]
     first = next(i for i, p in enumerate(pred, 1) if p < 0)
@@ -152,7 +162,6 @@ def sod(folder, rows):
         ax.grid(alpha=.2)
         ax.legend(frameon=False, loc="best")
     save(fig, OUT / "diagnostics.png")
-    return macro("sodWidths", widths)
 
 
 def entropy(folder, rows):

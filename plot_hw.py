@@ -185,6 +185,9 @@ def eno_comparison():
 
 def plot(names, rows):
     figures(names)
+    if "maccormack" in names:
+        from hw_maccormack import plot_diagnostics
+        plot_diagnostics(rows, z.RAW / "diagnostics/alt/history.csv")
     for hw in names:
         missing = cost(hw, rows, HW / hw / "cost.png")
         print(f"{hw}/cost.png: " + ("готов" if not missing else "нет данных — " + ", ".join(missing)))

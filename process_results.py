@@ -185,4 +185,10 @@ def main(transport_only=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--transport-only", action="store_true")
-    main(parser.parse_args().transport_only)
+    args = parser.parse_args()
+    main(args.transport_only)
+    if not args.transport_only:
+        import hw_series as hw
+        hw.collect_gas(hw.REPORTS)
+        hw.plot(hw.REPORTS, hw.read_rows(z.TABLE))
+        hw.status()

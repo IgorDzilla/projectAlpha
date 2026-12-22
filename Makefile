@@ -31,7 +31,6 @@ check-table:
 
 all: run
 	python3 process_results.py
-	python3 hw_series.py collect
 
 run: release
 	python3 zachet_table.py run
@@ -39,7 +38,6 @@ run: release
 
 plot:
 	python3 process_results.py
-	python3 hw_series.py collect
 
 transport: release
 	OMP_NUM_THREADS=1 python3 zachet_table.py transport
