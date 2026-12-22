@@ -17,7 +17,7 @@ FIGURES = {
     "eno3": ("toro1", "toro2", "toro3", "toro4", "toro5", "variables", "sod", "cost"),
     "weno5": ("toro1", "toro2", "toro3", "toro4", "toro5", "cost"),
     "semenov": ("transport", "passes", "cost"),
-    "maccormack": ("sod", "toro1", "toro2", "toro3", "toro4", "toro5", "cost"),
+    "maccormack": ("sod", "toro1", "toro2", "toro3", "toro4", "toro5", "cost", "diagnostics"),
 }
 # Сравнение «ошибка — время»: схемы и задачи из условий ДЗ.
 COST = {
@@ -96,12 +96,14 @@ def registry():
         yield gas("maccormack", "maccormack_k0", "sod", n, options=(("kappa", 0),))
     for kappa in (.5, 2):
         yield gas("maccormack", "maccormack", "sod", 200, options=(("kappa", kappa),), table=False)
-    yield gas("maccormack", "maccormack_k0", "sod", 200,
-              options=(("kappa", 0), ("alternate", True)), table=False, may_fail=True)
+    # Основной CFL из задания и дополнительные опыты с чередованием из §23.20.
+    for cfl in (.8, .6, .7):
+        yield gas("maccormack", "maccormack_k0", "sod", 200, cfl=cfl,
+                  options=(("kappa", 0), ("alternate", True)), table=False, may_fail=True)
     for test in TORO:
         yield gas("maccormack", "maccormack", test, 200)
     # Поиск наибольшего C без отрицательного давления на Торо-2. Основная строка — C = 0,2.
-    for cfl in (.21, .22, .23, .24, .25, .3, .4, .6, .8):
+    for cfl in (.201723, .201724, .21, .22, .23, .24, .25, .3, .4, .6, .8):
         yield gas("maccormack", "maccormack", "toro2", 200, cfl=cfl, table=False, may_fail=True)
 
 

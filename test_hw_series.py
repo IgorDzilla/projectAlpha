@@ -108,6 +108,17 @@ class RegistryTests(unittest.TestCase):
 
 
 class OutputTests(unittest.TestCase):
+    def test_equal_time_uses_log_scale_without_extrapolation(self):
+        from hw_maccormack import interpolate
+        points = [(1., 1.), (4., .25), (16., .125)]
+        self.assertAlmostEqual(interpolate(points, 2.), .5)
+        self.assertAlmostEqual(interpolate(points, 8.), .25 / 2**.5)
+        for t, error in points:
+            self.assertAlmostEqual(interpolate(points, t), error)
+        for t in (.99, 16.01):
+            with self.assertRaises(ValueError):
+                interpolate(points, t)
+
     def test_cost_waits_for_all_schemes(self):
         rows = [dict(scheme="gkr", flux="exact", test=t, n=str(n), cfl=str(z.case_cfl("gkr", t, n)),
                      cpu_s=str(n / 1e4), l1=str(1 / n))

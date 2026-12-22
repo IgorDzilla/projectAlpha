@@ -88,7 +88,8 @@ std::array<double,5> primitiveValues(const EulerPrimitiveState& w, double gamma)
 }
 
 void writeHistory(std::ostream& out, const State<1>& state, std::size_t step,
-                  const EulerConfig& c, const std::optional<RiemannSolution>& reference) {
+                  const EulerConfig& c, const std::optional<RiemannSolution>& reference,
+                  const MacCormackEuler* macCormack) {
   const EulerEquations gas(c.gamma);
   const double dx = (c.xMax-c.xMin)/state.mesh().cellCount();
   const double elapsed = state.time() - c.tStart;
@@ -133,6 +134,10 @@ void writeHistory(std::ostream& out, const State<1>& state, std::size_t step,
       << ',' << centerE << ',' << centerS << ',' << windowCells;
   for (double value : amplitude)
     out << ',' << (windowCells ? value : std::numeric_limits<double>::quiet_NaN());
+  if (macCormack) {
+    out << ',';
+    if (step > 0) out << macCormack->minPredictorPressure();
+  }
   out << '\n';
 }
 
@@ -249,7 +254,9 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
             << "step,time,tv_density,tv_velocity,tv_pressure,tv_internal_energy,tv_entropy,"
             << "min_density,min_pressure,max_u_deviation,max_p_deviation,center_e,center_s,shock_cells,"
             << "shock_density_amplitude,shock_velocity_amplitude,shock_pressure_amplitude,"
-            << "shock_energy_amplitude,shock_entropy_amplitude\n";
+            << "shock_energy_amplitude,shock_entropy_amplitude";
+    if (macCormack) history << ",min_predictor_pressure";
+    history << '\n';
     if (!c.entropyWave)
       historyReference = ExactEulerRiemannSolver(c.gamma,c.exact).solve(c.left,c.right);
   }
@@ -312,7 +319,7 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
     if (options.history) {
       observer = [&](const State<1>& layer) {
         const auto step = solver.acceptedSteps();
-        writeHistory(history,layer,step,c,historyReference);
+        writeHistory(history,layer,step,c,historyReference,macCormack);
         if ((step > 0 && step <= 16 && (step & (step-1)) == 0) || layer.time() >= nextSave) {
           saveLayer(layer);
           nextSave = layer.time() + (c.tEnd-c.tStart)/20;

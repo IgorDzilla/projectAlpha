@@ -178,3 +178,26 @@ with tempfile.TemporaryDirectory() as temp:
     reject("cfl = 0.8", "cfl = nan", "solver.cfl")
     reject("t = [0.0, 0.2]", "t = [0.0, -1.0]", "domain.t")
     reject('type = "transmissive"', 'type = "bad"', "boundaries.left.type")
+
+    # §23.20. Давление промежуточного состояния может быть отрицательным
+    # даже при положительном давлении на всех принятых слоях.
+    mc = exam.replace('scheme = "gkr"', 'scheme = "maccormack"').replace(
+        'flux = "exact"', 'flux = "none"\nkappa = 0\nalternate = true')
+    result = run(mc, "mc-alt", "--history")
+    assert result.returncode == 0, result.stderr
+    with (root/"mc-alt/history.csv").open() as stream:
+        history = list(csv.DictReader(stream))
+    assert history[0]["min_predictor_pressure"] == ""
+    assert next(int(r["step"]) for r in history[1:] if float(r["min_predictor_pressure"]) < 0) == 9
+    assert min(float(r["min_pressure"]) for r in history) > 0
+    assert math.isclose(float(history[-1]["time"]), .2)
+    result = run(mc.replace("cfl = 0.8", "cfl = 0.6"), "mc-negative")
+    assert result.returncode != 0 and "p=-" in result.stderr, result.stderr
+    assert "accepted_steps=6\n" in (root/"mc-negative/run.txt").read_text()
+
+    toro = mc.replace('"sod"', '"toro2"').replace("0.2]", "0.15]").replace(
+        "kappa = 0\nalternate = true", "kappa = 1")
+    assert run(toro.replace("cfl = 0.8", "cfl = 0.201723"), "mc-low").returncode == 0
+    result = run(toro.replace("cfl = 0.8", "cfl = 0.201724"), "mc-high")
+    assert result.returncode != 0 and "p=-" in result.stderr, result.stderr
+    assert "accepted_steps=0\n" in (root/"mc-high/run.txt").read_text()

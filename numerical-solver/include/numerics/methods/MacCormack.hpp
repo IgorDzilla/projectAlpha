@@ -30,7 +30,9 @@ class MacCormackEuler final : public SpatialOperator<1>, public EulerDiagnostics
   std::size_t ghostCells() const override { return 2; }
   // Узловые потоки за шаг: n+4 на слое n и n+1 по предварительным значениям.
   std::uint64_t fluxesPerStep() const noexcept { return 2 * mesh_.cellCount() + 5; }
-  // Доля граней, на которых вязкость достигла предела 1/4.
+  // Минимум по физическим ячейкам последнего предиктора, до коррекции.
+  double minPredictorPressure() const noexcept { return minPredictorPressure_; }
+  // Число граней, на которых вязкость достигла предела 1/4.
   std::size_t saturatedFaces() const noexcept { return saturated_; }
 
  private:
@@ -40,6 +42,7 @@ class MacCormackEuler final : public SpatialOperator<1>, public EulerDiagnostics
   bool alternate_;
   EulerBoundary boundary_;
   std::size_t steps_ = 0;
+  mutable double minPredictorPressure_ = 0;
   mutable std::size_t saturated_ = 0;
   mutable std::uint64_t predictedFluxes_ = 0;
 };

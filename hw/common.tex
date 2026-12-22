@@ -4,9 +4,17 @@
 \setdefaultlanguage{russian}
 \setotherlanguage{english}
 \usepackage{fontspec,amsmath,booktabs,graphicx,float,caption,titlesec,indentfirst}
-\setmainfont{Liberation Serif}
-\newfontfamily\cyrillicfont{Liberation Serif}
-\setmonofont{DejaVu Sans Mono}[Scale=0.85]
+\IfFontExistsTF{Liberation Serif}{%
+  \setmainfont{Liberation Serif}
+  \newfontfamily\cyrillicfont{Liberation Serif}
+}{%
+  \setmainfont{Times New Roman}
+  \newfontfamily\cyrillicfont{Times New Roman}
+}
+\IfFileExists{/Library/Fonts/DejaVuSansMono.ttf}{%
+  \setmonofont{DejaVuSansMono}[Path=/Library/Fonts/,Extension=.ttf,Scale=0.85,
+    BoldFont=*-Bold,ItalicFont=*-Oblique,BoldItalicFont=*-BoldOblique]
+}{\setmonofont{DejaVu Sans Mono}[Scale=0.85]}
 \captionsetup{font=small,labelsep=period,justification=centering,skip=4pt}
 \captionsetup[figure]{name=Рис.}
 \titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}

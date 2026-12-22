@@ -152,7 +152,7 @@ make all
 - [x] **7.1.** [ENO-3](hw/eno3.pdf)
 - [x] **7.2.** [WENO-5](hw/weno5.pdf)
 - [x] **7.3.** [Предельная реконструкция Семёнова](hw/semenov.pdf)
-- [x] **7.4.** [Схема Мак-Кормака](hw/maccormack.pdf)
+- [x] **7.4.** [Схема Мак-Кормака](hw/maccormack.pdf) · [Сборка и диагностика](hw/maccormack.md)
 
 Исходники отчётов лежат в `hw/*.tex`, рисунки берутся из `results/hw/`. Команда `make hw-reports` собирает PDF через XeLaTeX и копирует их в `hw/`, `make hw-status` проверяет рисунки и контрольные значения.
 

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <sstream>
 #include <vector>
 
@@ -39,7 +40,15 @@ void MacCormackEuler::validate(const State<1>& state) const {
   for (std::size_t i = 0; i < mesh_.cellCount(); ++i) {
     try { gas_.toPrimitive(eulerCell(state, i)); }
     catch (const std::exception& e) {
-      throw std::runtime_error(at("cell", i, state.time()) + e.what());
+      const auto q = eulerCell(state, i);
+      std::ostringstream message;
+      message.precision(17);
+      message << at("cell", i, state.time()) << e.what() << ", rho=" << q.density;
+      if (q.density > 0) {
+        const double v = q.momentum / q.density;
+        message << ", p=" << (gas_.gamma() - 1) * (q.energy - .5 * q.momentum * v);
+      }
+      throw std::runtime_error(message.str());
     }
   }
 }
@@ -100,6 +109,7 @@ void MacCormackEuler::evaluateForStep(const State<1>& state, double dt,
   const bool forward = maccormack::forward(alternate_, steps_);
   // Поток на грани k+1/2 по (23.16): ½[F(U_{k+1}) + F(U*_k)] или зеркально ½[F(U_k) + F(U*_{k+1})].
   std::vector<Vec> face(n + 1);
+  minPredictorPressure_ = std::numeric_limits<double>::infinity();
   for (std::size_t j = 0; j <= n; ++j) {
     const auto k = j + g - 1;
     const auto predicted = forward ? k : k + 1;
@@ -115,6 +125,8 @@ void MacCormackEuler::evaluateForStep(const State<1>& state, double dt,
                                "predicted state is not finite");
     const double v = star.momentum / star.density;
     const double p = (gas_.gamma() - 1) * (star.energy - 0.5 * star.momentum * v);
+    if (predicted >= g && predicted < g + n)
+      minPredictorPressure_ = std::min(minPredictorPressure_, p);
     const Vec fstar{star.momentum, star.momentum * v + p, v * (star.energy + p)};
     ++predictedFluxes_;
     const auto& node = forward ? f[k+1] : f[k];

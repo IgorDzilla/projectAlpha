@@ -70,3 +70,10 @@ hw-drafts:
 
 hw-reports: hw-drafts
 	cp build/hw/eno3.pdf build/hw/weno5.pdf build/hw/semenov.pdf build/hw/maccormack.pdf hw/
+
+.PHONY: hw-maccormack
+hw-maccormack: release
+	python3 hw_maccormack.py
+	mkdir -p build/hw
+	xelatex -interaction=nonstopmode -halt-on-error -output-directory=build/hw hw/maccormack.tex
+	cp build/hw/maccormack.pdf hw/maccormack.pdf
