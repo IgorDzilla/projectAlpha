@@ -18,15 +18,7 @@ from solver_run import config_text, run
 ROOT = Path(__file__).resolve().parent
 TABLE = ROOT / "results/table.csv"
 FIELDS = "scheme flux test N CFL t_end L1 Linf cpu_s steps TV_growth".split()
-# Зачётная нумерация отличается от практики §15. x0, время, (rho,u,p) слева и справа.
-RIEMANN = {
-    "sod": (.5, .2, (1., 0., 1.), (.125, 0., .1)),
-    "toro1": (.3, .2, (1., .75, 1.), (.125, 0., .1)),
-    "toro2": (.5, .15, (1., -2., .4), (1., 2., .4)),
-    "toro3": (.5, .012, (1., 0., 1000.), (1., 0., .01)),
-    "toro4": (.4, .035, (5.99924, 19.5975, 460.894), (5.99242, -6.19633, 46.095)),
-    "toro5": (.8, .012, (1., -19.59745, 1000.), (1., -19.59745, .01)),
-}
+RIEMANN = ("sod", "toro1", "toro2", "toro3", "toro4", "toro5")
 
 
 @dataclass(frozen=True)
@@ -65,16 +57,14 @@ RIEMANN_FIRST_STEP_FAILURES = {("roe", "toro2"): 49, ("osher", "toro3"): 50}
 
 
 def problem(test, flux="exact"):
-    template = "entropy_wave" if test == "smooth" else "sod_fv"
-    data = tomllib.loads((ROOT / f"configs/{template}.toml").read_text())
+    path = ROOT / "configs/zachet/euler" / f"{test}.toml"
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
     data["solver"]["flux"] = flux
-    if test in RIEMANN:
-        x0, end, left, right = RIEMANN[test]
-        data["domain"]["t"] = [0., end]
-        data["initials"]["discontinuity"] = x0
-        for side, state in (("left", left), ("right", right)):
-            data["initials"][side] = dict(zip(("density", "velocity", "pressure"), state))
     return data
+
+
+def end_time(test):
+    return problem(test)["domain"]["t"][1]
 
 
 def case_cfl(scheme, test, n):
@@ -218,7 +208,7 @@ def collect(cross_output=None, failures=None):
         if actual != tomllib.loads(expected):
             raise ValueError(f"Изменились параметры {folder}, повторите расчёт")
         meta = dict(line.split("=", 1) for line in (folder / "run.txt").read_text().splitlines())
-        end = problem(test)["domain"]["t"][1]
+        end = end_time(test)
         if (meta["scheme"] != internal or meta.get("flux", "exact") != flux
                 or int(meta["cells"]) != n or float(meta["cfl"]) != cfl
                 or float(meta["t_end"]) != end):
@@ -345,7 +335,7 @@ def check_current(rows, failures=()):
     if recorded_failures != rejected:
         raise ValueError("Строки отказов не совпадают с журналом")
     for scheme, _, test, n, cfl, flux in series():
-        end = problem(test)["domain"]["t"][1]
+        end = end_time(test)
         key = (scheme, flux, test, n, cfl, end)
         if key not in rows:
             raise ValueError(f"Пропущен расчёт {scheme} {flux} {test} N={n}, CFL={cfl}")
@@ -404,7 +394,8 @@ def run_riemann_comparison(cli, repeats):
     reference_meta = None
     with tempfile.TemporaryDirectory() as temp:
         for flux in FLUXES:
-            for test, (_, end, _, _) in RIEMANN.items():
+            for test in RIEMANN:
+                end = end_time(test)
                 folder = Path(temp) / flux / test
                 config = config_text(problem(test, flux), n, "godunov", cfl)
                 identity = dict(scheme="godunov", flux=flux, test=test, N=n, CFL=cfl, t_end=end)

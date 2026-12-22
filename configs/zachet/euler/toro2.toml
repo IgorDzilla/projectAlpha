@@ -1,0 +1,43 @@
+config_version = 4
+
+[problem]
+type = "euler_1d"
+
+[parameters]
+gamma = 1.4
+
+[domain]
+x = [0.0, 1.0]
+t = [0.0, 0.15]
+
+[grid]
+cells = 100
+
+[initials]
+type = "riemann"
+discontinuity = 0.5
+
+[initials.left]
+density = 1.0
+velocity = -2.0
+pressure = 0.4
+
+[initials.right]
+density = 1.0
+velocity = 2.0
+pressure = 0.4
+
+[boundaries.left]
+type = "transmissive"
+
+[boundaries.right]
+type = "transmissive"
+
+[solver]
+method = "finite_volume"
+flux = "exact"
+scheme = "godunov"
+cfl = 0.9
+
+[solver.exact]
+max_iterations = 100

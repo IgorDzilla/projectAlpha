@@ -8,7 +8,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from solver_run import config_text, run
-from zachet_table import RIEMANN, problem
+from zachet_table import RIEMANN, end_time, problem
 
 FLUXES = ("exact", "roe", "roe_nofix", "hllc")
 SIZES = (50, 100, 200, 400, 800)
@@ -32,7 +32,8 @@ def profile(folder, end, size):
 
 def check(cli, root):
     errors = {}
-    for test, (_, end, *_) in RIEMANN.items():
+    for test in RIEMANN:
+        end = end_time(test)
         for n in SIZES if test in ("sod", "toro1") else (100,):
             for flux in FLUXES if n == 100 else ("roe", "roe_nofix"):
                 name = f"{test}-{n}-{flux}"
@@ -82,11 +83,11 @@ def write_csv(path, header, rows):
 def export(cli, root, errors, out):
     out.mkdir(parents=True, exist_ok=True)
     write_csv(out / "errors.csv", ("test", "N", "CFL", "t_end", "flux", "status", "L1"),
-              ((test, n, .9, RIEMANN[test][1], flux, "failed" if e is None else "complete", e)
+              ((test, n, .9, end_time(test), flux, "failed" if e is None else "complete", e)
                for (test, n, flux), e in errors.items()))
     for test, n, other in (("sod", 200, "roe_nofix"), ("toro1", 200, "roe_nofix"),
                            ("toro5", 100, "exact")):
-        end = RIEMANN[test][1]
+        end = end_time(test)
         ref = root / f"{test}-ref"
         meta = run(cli, config_text(problem(test), 4000), ref)
         require(meta["status"] == "complete", f"{test}: нет точного профиля")

@@ -122,7 +122,7 @@ def render(out, fresh):
         if path.with_suffix(".toml").read_text() != z.config_text(z.problem(test), z.REFERENCE_POINTS):
             raise ValueError(f"{test}: параметры эталона изменились. Повторите make run")
         reference = read_case(path)
-        if not reference.direct_exact or reference.times[-1] != z.RIEMANN[test][1]:
+        if not reference.direct_exact or reference.times[-1] != z.end_time(test):
             raise ValueError(f"{test}: неверный эталон")
         for n in ((200,) if test == "sod" else z.SIZES[test]):
             profiles(out, test, n, cases, reference)

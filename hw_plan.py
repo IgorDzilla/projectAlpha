@@ -10,8 +10,8 @@ GAS = (*z.RIEMANN, "smooth")
 SWEEP = z.SIZES["sod"]
 LINEAR = (20, 40, 80, 160, 320)
 RECON = (32, 64, 128, 256)
-END = {"smooth": 1., "lin_sine": 1., "adv_step": 5., "adv_sin2": 5., "hopf": .4, "recon_sin": 0.,
-       **{test: case[1] for test, case in z.RIEMANN.items()}}
+END = {"lin_sine": 1., "adv_step": 5., "adv_sin2": 5., "hopf": .4, "recon_sin": 0.,
+       **{test: z.end_time(test) for test in GAS}}
 # Имена рисунков совпадают с \plot в hw/*.tex.
 FIGURES = {
     "eno3": ("toro1", "toro2", "toro3", "toro4", "toro5", "variables", "sod", "cost"),
