@@ -1,5 +1,6 @@
 """Условия измерения cpu_s для зачётных серий."""
 from datetime import datetime
+import json
 import math
 import os
 from pathlib import Path
@@ -68,3 +69,22 @@ def read_machine(path):
             or not all(data.get(k) for k in ("cpu", "compiler", "os", "timer", "runs", "thread_check"))):
         raise ValueError(f"{path}: неполные или неверные сведения о замерах")
     return data
+
+
+def log_run(folder, process, meta, elapsed):
+    """Одна строка JSON в журнале задания Slurm, включая неудачные попытки."""
+    if not os.environ.get("ALPHA_RUN_LOG"):
+        return
+    steps = meta.get("accepted_steps", meta.get("steps"))
+    seconds = meta.get("integration_seconds", meta.get("cpu_s"))
+    record = dict(job=os.environ.get("SLURM_JOB_ID", "local"), case=str(folder),
+                  cli=str(process.args[0]), exit_code=process.returncode,
+                  steps=int(steps) if steps else None, elapsed_s=elapsed,
+                  integration_s=float(seconds) if seconds else None,
+                  stderr=process.stderr, stdout=process.stdout,
+                  error=meta.get("error", meta.get("reason", "")))
+    for key in ("retries", "replacements", "positivity_fixes", "cfl", "status", "reconstruction_seconds",
+                "characteristic_seconds", "riemann_seconds"):
+        if key in meta:
+            record[key] = meta[key]
+    print("ALPHA_RUN " + json.dumps(record, ensure_ascii=False), flush=True)

@@ -1,5 +1,8 @@
 """Подготовка TOML и запуск solver-cli без графических зависимостей."""
 import subprocess
+import time
+
+import timing
 
 
 def config_text(problem, count, scheme=None, cfl=None):
@@ -42,10 +45,11 @@ type = "{initial['type']}"
     return text
 
 
-def run(cli, config, directory, *, env=None):
+def run(cli, config, directory, *, env=None, log_folder=None):
     directory.parent.mkdir(parents=True, exist_ok=True)
     path = directory.parent / f"{directory.name}.toml"
     path.write_text(config, encoding="utf-8")
+    start = time.perf_counter()
     result = subprocess.run([cli, path, "--output-dir", directory], capture_output=True, text=True, env=env)
     metadata = directory / "run.txt"
     meta = dict(line.split("=", 1) for line in metadata.read_text().splitlines()) if metadata.exists() else {}
@@ -54,4 +58,5 @@ def run(cli, config, directory, *, env=None):
         meta["error"] = meta.get("error") or error
         if not meta.get("status") or "basic_ios" in error or "iostream" in error:
             meta["status"] = "input_or_io_error"
+    timing.log_run(log_folder or directory, result, meta, time.perf_counter() - start)
     return meta

@@ -1,0 +1,4 @@
+test,flux,jump,L1,steps,error
+toro1,roe,0.07245333947665422,0.012100246710335036,60,
+toro1,roe_nofix,0.13002426650880683,0.013073436819742148,60,
+toro2,roe_nofix,,,0,"finite-volume run after t=0: cell 49 at t=0.0032747141580834033: rho=0.34505716838331935, p=-0.57650013203136108: Euler state requires finite velocity and positive finite density/pressure"

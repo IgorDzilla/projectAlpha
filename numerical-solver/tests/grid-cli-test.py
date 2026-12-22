@@ -62,7 +62,15 @@ with tempfile.TemporaryDirectory() as temp:
     invalid = run(source.replace('scheme = "godunov"', 'scheme = "unknown"'), "unknown")
     assert invalid.returncode != 0 and all(s in invalid.stderr for s in schemes)
     high_cfl = source.replace("0.45", "1.1").replace("0.25]", "0.00001]")
-    assert run(high_cfl, "high-cfl").returncode == 0
+    for text, key in [(high_cfl, "solver.cfl"),
+                      (source.replace("cells =", "oops ="), "grid.oops"),
+                      (source.replace("cells = 200", "cells = -1"), "grid.cells")]:
+        line = next(i for i, row in enumerate(text.splitlines(), 1)
+                    if row.startswith(key.split(".")[1] + " ="))
+        bad = run(text, key)
+        assert bad.returncode and f"line {line}: {key}" in bad.stderr, bad.stderr
+        assert not (root / key).exists()
+    assert run(high_cfl.replace("1.1", "1.0"), "limit").returncode == 0
 
     failed = run(source.replace("max_iterations = 100", "max_iterations = 1"), "failed")
     assert failed.returncode != 0

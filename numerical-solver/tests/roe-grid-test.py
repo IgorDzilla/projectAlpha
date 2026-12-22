@@ -46,7 +46,7 @@ def check(cli, root):
                     require(meta["status"] == "failed" and meta["accepted_steps"] == "0"
                             and float(meta["final_time"]) == 0 and meta["snapshots"] == "1"
                             and "cell 49 at t=" in meta["error"]
-                            and "positive finite density/pressure" in meta["error"]
+                            and "p=-" in meta["error"] and "positive finite density/pressure" in meta["error"]
                             and "epsilon_n" not in meta, f"{name}: {meta}")
                     profile(folder, 0, n)
                     errors[test, n, flux] = None

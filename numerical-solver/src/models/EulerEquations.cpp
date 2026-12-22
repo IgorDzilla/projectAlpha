@@ -1,6 +1,7 @@
 #include "numerics/models/EulerEquations.hpp"
 
 #include <cmath>
+#include <sstream>
 #include <stdexcept>
 
 /*
@@ -19,7 +20,11 @@ void EulerEquations::validate(const EulerPrimitiveState& state) const {
   if (!std::isfinite(state.density) || state.density <= 0.0 ||
       !std::isfinite(state.velocity) || !std::isfinite(state.pressure) ||
       state.pressure <= 0.0) {
-    throw std::invalid_argument("Euler state requires finite velocity and positive finite density/pressure");
+    std::ostringstream message;
+    message.precision(17);
+    message << "rho=" << state.density << ", p=" << state.pressure
+            << ": Euler state requires finite velocity and positive finite density/pressure";
+    throw std::invalid_argument(message.str());
   }
 }
 

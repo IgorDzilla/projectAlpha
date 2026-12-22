@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import tomllib
+import time
 
 import os
 import sys
@@ -53,8 +54,15 @@ def run(cli, directory, case, form, mode, cfl):
     config.write_text(config_text(case, form, mode, cfl), encoding="utf-8")
     summary = directory / "summary.csv"
     summary.unlink(missing_ok=True)
+    start = time.perf_counter()
     proc = subprocess.run([cli, config, "--output-dir", directory], capture_output=True, text=True,
                           env={**os.environ, **timing.LIMITS})
+    if os.environ.get("ALPHA_RUN_LOG"):
+        info = {}
+        if summary.exists():
+            with summary.open() as stream:
+                info = next(csv.DictReader(stream), {})
+        timing.log_run(directory, proc, info, time.perf_counter() - start)
     if not summary.exists():
         raise RuntimeError(proc.stderr or f"No summary for {config}")
     row = read_summary(directory, case, form, mode, cfl)

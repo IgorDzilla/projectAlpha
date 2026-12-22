@@ -152,6 +152,7 @@ EulerPrimitiveState primitive(const toml::table& t, const std::string& path, con
  * Проверяет допустимые поля и физические значения; вычислительные объекты
  * создаются позже в runEuler() или runFiniteVolume().
  */
+// CHECK: INPUT_VALIDATE
 EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::path& baseDirectory) try {
   const auto version = required(root,"config_version","root").value_exact<std::int64_t>();
   if (!version || (*version != 3 && *version != 4))
@@ -242,7 +243,7 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
     if (!maccormack && !supportsRiemannFlux(flux))
       fail("solver.flux","unsupported '" + flux + "'; available: " + availableRiemannFluxNames());
     const auto cfl = number(solver,"cfl","solver");
-    if (cfl <= 0) fail("solver.cfl","must be positive");
+    if (cfl <= 0 || cfl > 1) fail("solver.cfl","expected 0 < CFL <= 1");
     const auto& boundaries = table(root,"boundaries","root");
     keys(boundaries,"boundaries",{"left","right"});
     const auto boundaryType = [&](const std::string& side) {
@@ -298,7 +299,6 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
         c.grid->alternate = *value;
       }
     }
-    if (maccormack && cfl > 1) fail("solver.cfl","maccormack requires cfl <= 1");
   } else {
     keys(solver,"solver",{"method","exact"});
     choice(solver,"method","solver","exact_riemann");

@@ -121,7 +121,7 @@ def calculate_case(folder, config, cli="solver-cli", *, flux=None, test=None):
     # CLI требует пустой каталог. Для известного отказа сохраняем только метаданные.
     with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
         output = Path(tmp) / folder.name
-        meta = run(ROOT / "build" / cli, config, output, env={**os.environ, **timing.LIMITS})
+        meta = run(ROOT / "build" / cli, config, output, log_folder=folder, env={**os.environ, **timing.LIMITS})
         if known_failure(meta, flux, test):
             (folder / "solution.csv").unlink(missing_ok=True)
             (output / "run.txt").replace(folder / "run.txt")
@@ -293,7 +293,7 @@ def write_failures(directory, failures):
         writer.writerows(failures)
 
 
-def update(path, fresh=None, failures=()):
+def update(path, fresh=None, failures=(), *, append=False):
     if fresh is None:
         failures = []
         fresh = list(collect(failures=failures))
@@ -311,7 +311,7 @@ def update(path, fresh=None, failures=()):
         with temp.open("w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=fields, lineterminator="\n")
             writer.writeheader()
-            writer.writerows(fresh + retained + failure_rows)
+            writer.writerows((retained + fresh if append else fresh + retained) + failure_rows)
         read_table(temp)
         temp.chmod(0o644)
         temp.replace(path)
@@ -403,7 +403,7 @@ def run_riemann_comparison(cli, repeats):
                 failed = False
                 for repeat in range(repeats + 1):
                     output = folder / f"repeat-{repeat}"
-                    meta = run(cli, config, output, env=env)
+                    meta = run(cli, config, output, log_folder=folder, env=env)
                     rejected = known_failure(meta, flux, test)
                     if repeat == 0:
                         failed = rejected

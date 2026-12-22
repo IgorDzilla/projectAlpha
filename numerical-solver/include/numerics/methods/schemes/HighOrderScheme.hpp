@@ -7,11 +7,14 @@ enum class HighOrderKind { Eno3, Weno5 };
 
 namespace reconstruction {
 // Правая грань центральной ячейки v[2]. Шаблон S_r занимает v[r]…v[r+2].
+/// Возвращает значение на правой грани ячейки v[2]. При заданном stencil записывает начало выбранной тройки.
 double eno3Edge(const std::array<double, 5>& v, int* stencil = nullptr);
+/// Возвращает значение на правой грани v[2] и по запросу три нормированных веса.
 double weno5Edge(const std::array<double, 5>& v, std::array<double, 3>* weights = nullptr);
 }  // namespace reconstruction
 
 // Для обеих сторон грани нужны шесть соседних ячеек (§21–22).
+/// ENO-3 и WENO-5 на трёх фиктивных ячейках с каждой стороны. Параметр positivity включает ограничитель Чжана — Шу.
 class HighOrderScheme final : public EulerFaceScheme {
 public:
   explicit HighOrderScheme(HighOrderKind kind,

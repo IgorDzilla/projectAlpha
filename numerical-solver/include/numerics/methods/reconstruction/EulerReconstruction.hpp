@@ -3,6 +3,7 @@
 #include "PrimitiveMinmod.hpp"
 #include <array>
 
+/// Переменные, в которых ограничиваются наклоны внутри ячейки.
 enum class EulerReconstruction { Primitive, Conservative, Characteristic };
 
 inline const char* reconstructionName(EulerReconstruction variables) {
@@ -14,9 +15,11 @@ inline const char* reconstructionName(EulerReconstruction variables) {
   throw std::invalid_argument("Unknown reconstruction variables");
 }
 
+/// Реконструкция состояний на гранях одномерной сетки Эйлера.
 namespace reconstruction {
 using Increment = std::array<double, 3>;
 
+/// Проецирует скачок from → to на три волны в базисе center со скоростью звука a.
 inline Increment characteristicJump(const EulerPrimitiveState& from,
     const EulerPrimitiveState& to, const EulerPrimitiveState& center, double a) {
   const double density = to.density - from.density;
@@ -27,6 +30,7 @@ inline Increment characteristicJump(const EulerPrimitiveState& from,
           0.5 * (pressure + center.density * a * velocity)};
 }
 
+/// Вычисляет minmod по трём соседям и умножает наклон на scale. Для характеристик возвращает приращение в примитивных переменных.
 inline Increment limitedIncrement(const EulerPrimitiveState& prev,
     const EulerPrimitiveState& cell, const EulerPrimitiveState& next,
     const EulerEquations& gas, EulerReconstruction variables, double scale) {
@@ -53,6 +57,7 @@ inline Increment limitedIncrement(const EulerPrimitiveState& prev,
           amplitudes[0] + amplitudes[2]};
 }
 
+/// Восстанавливает край с весом ±0.5. При неположительном состоянии возвращает центр и увеличивает replacements.
 inline EulerPrimitiveState reconstructedEdge(const EulerPrimitiveState& center,
     const Increment& delta, double weight, const EulerEquations& gas,
     EulerReconstruction variables, std::size_t& replacements) {

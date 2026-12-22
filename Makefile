@@ -75,3 +75,15 @@ hw-maccormack: release
 	mkdir -p build/hw
 	xelatex -interaction=nonstopmode -halt-on-error -output-directory=build/hw hw/maccormack.tex
 	cp build/hw/maccormack.pdf hw/maccormack.pdf
+
+.PHONY: docs
+docs:
+	mkdir -p build/docs
+	doxygen numerical-solver/Doxyfile
+
+.PHONY: step-cost roe-demo
+step-cost: release
+	python3 step_cost.py
+
+roe-demo: release
+	python3 roe_demo.py

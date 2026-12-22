@@ -28,7 +28,7 @@ struct EulerFaces {
   double characteristicSeconds = 0;
 };
 
-/*
+/**
  * Готовит левое и правое состояния для всех граней сетки.
  */
 class EulerFaceScheme {
@@ -41,11 +41,11 @@ public:
     reconstructionName(variables);
   }
   virtual ~EulerFaceScheme() = default;
-  /*
+  /**
    * Число фиктивных ячеек с каждого края, нужное шаблону реконструкции.
    */
   virtual std::size_t ghosts() const { return 1; }
-  /*
+  /**
    * Собирает состояния граней из N ячеек и ghosts() фиктивных с каждого края.
    */
   EulerFaces prepare(const std::vector<EulerPrimitiveState>& padded,
@@ -54,18 +54,18 @@ public:
 protected:
   double slopeScale_;
   EulerReconstruction variables_;
-  /* Заполняет result.faces для N+1 граней.
+  /** Заполняет result.faces для N+1 граней.
    * По умолчанию края ячеек дают cellEdges(), а внешние стороны крайних граней —
    * фиктивные ячейки, периодический шов или зеркальная стенка.
    */
   virtual void assemble(const std::vector<EulerPrimitiveState>& padded, EulerBoundary boundary,
       const EulerEquations& gas, double dtOverDx, EulerFaces& result) const;
-  /* Возвращает состояния на краях всех физических ячеек.
+  /** Возвращает состояния на краях всех физических ячеек.
    * По умолчанию каждая ячейка обрабатывается edges() по трём соседям.
    */
   virtual std::vector<EulerFaceStates> cellEdges(const std::vector<EulerPrimitiveState>& padded,
       EulerBoundary boundary, const EulerEquations& gas, double dtOverDx, EulerFaces& result) const;
-  /*
+  /**
    * Возвращает состояния одной ячейки на её левой и правой границах.
    */
   virtual EulerFaceStates edges(const EulerPrimitiveState& prev,
@@ -74,7 +74,7 @@ protected:
 };
 
 class GodunovScheme final : public EulerFaceScheme {
-  /*
+  /**
    * Передаёт постоянное состояние ячейки на обе её границы.
    */
   EulerFaceStates edges(const EulerPrimitiveState&, const EulerPrimitiveState& cell,
@@ -87,7 +87,7 @@ class GodunovKolganScheme final : public EulerFaceScheme {
 public:
   using EulerFaceScheme::EulerFaceScheme;
 private:
-  /*
+  /**
    * Ограничивает наклон и восстанавливает состояния на границах ячейки.
    */
   EulerFaceStates edges(const EulerPrimitiveState&, const EulerPrimitiveState&,
@@ -98,14 +98,14 @@ class GodunovKolganRodionovScheme final : public EulerFaceScheme {
 public:
   using EulerFaceScheme::EulerFaceScheme;
 private:
-  /*
+  /**
    * Прогнозирует и восстанавливает состояния на половине шага.
    */
   EulerFaceStates edges(const EulerPrimitiveState&, const EulerPrimitiveState&,
       const EulerPrimitiveState&, const EulerEquations&, double, std::size_t&) const override;
 };
 
-/* Годунов — Колган с предельной реконструкцией (§15б) вместо minmod.
+/** Годунов — Колган с предельной реконструкцией (§15б) вместо minmod.
  * Приращения каждой переменной зависят от всей сетки, поэтому схема
  * переопределяет cellEdges(), а не edges().
  */

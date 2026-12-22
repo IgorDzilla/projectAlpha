@@ -1,4 +1,6 @@
 import csv
+import json
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -37,6 +39,14 @@ class TableTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "повтор"):
             table.read_table(self.path)
 
+    def test_optional_row_preserves_priority(self):
+        self.write(self.row)
+        extra = dict(self.row, scheme="godunov", test="toro1", flux="roe_nofix")
+        for steps in (51, 52):
+            table.update(self.path, [dict(extra, steps=steps)], append=True)
+        rows = list(table.read_table(self.path).values())
+        self.assertEqual([(r["flux"], r["steps"]) for r in rows], [("exact", "50"), ("roe_nofix", "52")])
+
     def test_preserve_other_runs(self):
         self.write(self.row, dict(self.row, flux="hllc"))
         with patch.object(table, "collect", return_value=[dict(self.row, steps=51)]):
@@ -72,6 +82,14 @@ class NamedProblems(unittest.TestCase):
 
 
 class TimingTests(unittest.TestCase):
+    def test_cluster_failure_log(self):
+        proc = subprocess.CompletedProcess(["solver-cli"], 1, "warning", "error\nline 2")
+        with patch.dict("os.environ", ALPHA_RUN_LOG="1", SLURM_JOB_ID="123"), patch("builtins.print") as log:
+            table.timing.log_run("case", proc, {"accepted_steps": "0", "integration_seconds": ".01"}, .3)
+        row = json.loads(log.call_args.args[0].removeprefix("ALPHA_RUN "))
+        self.assertEqual((row["job"], row["exit_code"], row["steps"], row["integration_s"]), ("123", 1, 0, .01))
+        self.assertEqual((row["stdout"], row["stderr"]), (proc.stdout, proc.stderr))
+
     def test_reject_invalid_measurements(self):
         valid = dict(build_type="Release", compiler="GNU", threads_before="1",
                      threads_after="1", integration_seconds="0.01", timing_includes_history="0")
