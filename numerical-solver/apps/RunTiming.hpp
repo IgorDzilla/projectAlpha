@@ -33,11 +33,19 @@ inline void report(std::ostream& out, int before, int after) {
 
 // Только вызов solve входит в замер, без /proc и записи метаданных.
 template<class Solve>
-double measure(std::ostream* out, Solve solve) {
+double measure(std::ostream* out, Solve solve, double* failedSeconds = nullptr) {
   using Clock = std::chrono::steady_clock;
   const int before = out ? processThreads() : 0;
   const auto start = Clock::now();
-  solve();
+  try {
+    solve();
+  } catch (...) {
+    if (failedSeconds) {
+      *failedSeconds = std::chrono::duration<double>(Clock::now() - start).count();
+      if (out) report(*out, before, processThreads());
+    }
+    throw;
+  }
   const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
   if (out) report(*out, before, processThreads());
   return seconds;

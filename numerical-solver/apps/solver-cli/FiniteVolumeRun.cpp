@@ -169,7 +169,7 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
   std::unique_ptr<SpatialOperator<1>> spatial;
   const HighOrderScheme* highOrderScheme = nullptr;
   const MacCormackEuler* macCormack = nullptr;
-  std::uint64_t physicalPerFace = 0;
+  std::optional<std::uint64_t> physicalPerFace;
   if (maccormack) {
     auto op = std::make_unique<MacCormackEuler>(mesh, c.gamma, grid.cfl, grid.kappa,
                                                 grid.alternate, boundary);
@@ -202,8 +202,15 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
       || (grid.scheme == "semenov" && grid.predictor);
   const std::uint64_t predictorFluxes = predictor
       ? 2 * static_cast<std::uint64_t>(grid.cells) : 0;
-  const std::uint64_t fluxesPerStep = macCormack ? macCormack->fluxesPerStep()
-      : riemannPerStep * physicalPerFace + predictorFluxes;
+  std::optional<std::uint64_t> fluxesPerStep;
+  if (macCormack)
+    fluxesPerStep = macCormack->fluxesPerStep();
+  else if (physicalPerFace)
+    fluxesPerStep = riemannPerStep * *physicalPerFace + predictorFluxes;
+  auto expectedPhysicalFluxes = [&]() -> std::optional<std::uint64_t> {
+    if (fluxesPerStep) return *fluxesPerStep * solver.acceptedSteps();
+    return std::nullopt;
+  };
 
   // Без [output] расчёт выполняется в памяти. Для --history нужен каталог вывода.
   std::unique_ptr<CsvResultWriter> writer;
@@ -254,6 +261,7 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
     }
   };
   auto finish = [&](const char* status) {
+    const auto expectedFluxes = expectedPhysicalFluxes();
     if (writer)
       meta << "status=" << status << "\nfinal_time=" << solver.state().time()
            << "\nreplacements=" << diagnostics.replacements() << "\nsnapshots=" << writer->snapshots()
@@ -261,7 +269,8 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
            << "\nriemann_solves=" << diagnostics.riemannSolves()
            << "\nphysical_flux_evaluations=" << diagnostics.physicalFluxEvaluations()
            << "\nexpected_riemann_solves=" << riemannPerStep * solver.acceptedSteps()
-           << "\nexpected_physical_flux_evaluations=" << fluxesPerStep * solver.acceptedSteps()
+           << "\nexpected_physical_flux_evaluations="
+           << (expectedFluxes ? std::to_string(*expectedFluxes) : "variable")
            << '\n';
     if (writer && grid.scheme == "semenov")
       meta << "limit_reconstructions=" << diagnostics.reconstructions()
@@ -312,7 +321,7 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
     }
     integrationSeconds = timing::measure(writer ? &meta : nullptr, [&] {
       solver.run(c.tEnd, observer);
-    });
+    }, &integrationSeconds);
     if (writer) {
       saveLayer(solver.state());
       meta << "integration_seconds=" << integrationSeconds << '\n';
@@ -322,7 +331,10 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
     message << std::setprecision(17)
             << "finite-volume run after t=" << solver.state().time() << ": "
             << e.what();
-    if (writer) meta << "error=" << message.str() << '\n';
+    if (writer) {
+      if (integrationSeconds > 0) meta << "integration_seconds=" << integrationSeconds << '\n';
+      meta << "error=" << message.str() << '\n';
+    }
     saveLayer(solver.state());
     finish("failed");
     throw std::runtime_error(message.str());
@@ -355,5 +367,5 @@ FiniteVolumeRunResult runFiniteVolume(const EulerConfig& c, FiniteVolumeRunOptio
   finish("complete");
   return {solver.state().time(), diagnostics.replacements(), metrics, integrationSeconds,
           solver.acceptedSteps(), diagnostics.riemannSolves(), diagnostics.physicalFluxEvaluations(),
-          riemannPerStep * solver.acceptedSteps(), fluxesPerStep * solver.acceptedSteps()};
+          riemannPerStep * solver.acceptedSteps(), expectedPhysicalFluxes()};
 }

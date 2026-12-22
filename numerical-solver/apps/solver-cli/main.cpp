@@ -4,6 +4,7 @@
 #include <iomanip>
 #include <cmath>
 #include <iostream>
+#include <string>
 
 namespace {
 /*
@@ -68,11 +69,13 @@ int main(int argc, char** argv) {
       std::cout << "accepted_steps=" << result.acceptedSteps
                 << ", riemann_solves=" << result.riemannSolves
                 << ", physical_flux_evaluations=" << result.physicalFluxEvaluations << '\n';
+      const auto expectedFluxes = result.expectedPhysicalFluxEvaluations;
       std::cout << "expected_riemann_solves=" << result.expectedRiemannSolves
-                << ", expected_physical_flux_evaluations=" << result.expectedPhysicalFluxEvaluations
+                << ", expected_physical_flux_evaluations="
+                << (expectedFluxes ? std::to_string(*expectedFluxes) : "variable")
                 << ", operation_counts_match="
                 << (result.riemannSolves == result.expectedRiemannSolves &&
-                    result.physicalFluxEvaluations == result.expectedPhysicalFluxEvaluations) << '\n';
+                    (!expectedFluxes || result.physicalFluxEvaluations == *expectedFluxes)) << '\n';
       if (result.densityMetrics) {
         const auto& m = *result.densityMetrics;
         std::cout << "epsilon_n=" << m.epsilonN << ", tv_numerical=" << m.tvNumerical

@@ -240,7 +240,7 @@ EulerConfig parseEulerConfig(const toml::table& root, const std::filesystem::pat
     // У Мак-Кормака поток — значение F(U) в узле, задача Римана не решается.
     if (maccormack && flux != "none") fail("solver.flux","maccormack requires flux = none");
     if (!maccormack && !supportsRiemannFlux(flux))
-      fail("solver.flux","unsupported '" + flux + "'; available: exact, roe, roe_nofix, hllc");
+      fail("solver.flux","unsupported '" + flux + "'; available: " + availableRiemannFluxNames());
     const auto cfl = number(solver,"cfl","solver");
     if (cfl <= 0) fail("solver.cfl","must be positive");
     const auto& boundaries = table(root,"boundaries","root");

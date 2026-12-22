@@ -1,0 +1,25 @@
+measured_at=2026-12-22T02:57:19+03:00
+os=Windows-11-10.0.26300-SP0
+architecture=AMD64
+cpu=Intel64 Family 6 Model 197 Stepping 2, GenuineIntel
+logical_cpus=16
+compiler=GNU 15.2.0
+build_type=Release
+timer=std::chrono::steady_clock (seconds)
+scope=time loop including in-memory diagnostics; no file I/O or reference metrics
+runs=28
+gas_runs=28
+transport_runs=0
+cross_runs=0
+repeats_per_case=5
+threads=1
+thread_check=environment limits only (no OS thread counter)
+OMP_NUM_THREADS=1
+OMP_THREAD_LIMIT=1
+OPENBLAS_NUM_THREADS=1
+MKL_NUM_THREADS=1
+BLIS_NUM_THREADS=1
+gas_failures=2
+comparison_scope=4.7; Godunov, N=100, CFL=0.9
+warmup_runs=1
+cpu_s_statistic=median

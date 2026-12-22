@@ -136,6 +136,29 @@ with tempfile.TemporaryDirectory() as temp:
     assert float(rows[-1]["time"]) == float(meta["final_time"]) < .15
     assert all(float(row["density"]) > 0 and float(row["pressure"]) > 0 for row in rows)
 
+    # Один и тот же сеточный расчёт с выбором каждого потока из TOML.
+    sod_profiles = {}
+    for flux in ("exact", "roe", "roe_nofix", "osher", "hll", "hllc"):
+        name = "sod-flux-" + flux
+        result = run(source.replace("[solver]", f'[solver]\nflux = "{flux}"'), name)
+        assert result.returncode == 0, (flux, result.stderr)
+        meta = dict(line.split("=", 1) for line in (root/name/"run.txt").read_text().splitlines())
+        assert meta["flux"] == flux and meta["status"] == "complete", meta
+        steps, cells = int(meta["accepted_steps"]), int(meta["cells"])
+        faces = (cells + 1) * steps
+        assert int(meta["riemann_solves"]) == faces > 0
+        actual = int(meta["physical_flux_evaluations"])
+        expected = meta["expected_physical_flux_evaluations"]
+        if flux in ("osher", "hll"):
+            assert expected == "variable" and actual >= faces, meta
+            if flux == "hll":
+                assert actual <= 2 * faces, meta
+        else:
+            assert actual == int(expected) == faces * (1 if flux in ("exact", "hllc") else 2), meta
+        assert "operation_counts_match=1" in result.stdout
+        sod_profiles[flux] = (root/name/"solution.csv").read_bytes()
+    assert len({sod_profiles[flux] for flux in ("exact", "roe", "osher", "hll", "hllc")}) == 5
+
     def reject(original, replacement, field, anchor=None):
         assert original in exam
         text = exam.replace(original, replacement, 1)

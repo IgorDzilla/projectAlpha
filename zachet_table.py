@@ -5,6 +5,7 @@ import csv
 import math
 import os
 import shutil
+import statistics
 import timing
 from pathlib import Path
 import tempfile
@@ -59,7 +60,8 @@ NAMES = {
 }
 
 
-FLUXES = ("exact", "roe", "hllc")
+FLUXES = ("exact", "roe", "osher", "hll", "hllc")
+RIEMANN_FIRST_STEP_FAILURES = {("roe", "toro2"): 49, ("osher", "toro3"): 50}
 
 
 def problem(test, flux="exact"):
@@ -108,9 +110,10 @@ def gas_folder(scheme, test, n, flux):
 
 
 def known_failure(meta, flux, test):
-    return ((flux, test) == ("roe", "toro2") and meta.get("status") == "failed"
+    cell = RIEMANN_FIRST_STEP_FAILURES.get((flux, test))
+    return (cell is not None and meta.get("status") == "failed"
             and meta.get("accepted_steps") == "0" and meta.get("final_time") == "0"
-            and meta.get("error", "").startswith("finite-volume run after t=0: cell 49 at t=")
+            and meta.get("error", "").startswith(f"finite-volume run after t=0: cell {cell} at t=")
             and meta["error"].endswith("Euler state requires finite velocity and positive finite density/pressure"))
 
 
@@ -187,12 +190,13 @@ def calculate():
     print(f"Успешных расчётов газа: {count} из {len(list(series()))}, точных профилей: {len(RIEMANN)}")
 
 
-def check_machine(path):
+def check_machine(path, *, full_series=True):
     machine = timing.read_machine(path)
     failed = int(machine["gas_failures"])
-    if failed not in (0, 1):
+    if not 0 <= failed <= len(RIEMANN_FIRST_STEP_FAILURES):
         raise ValueError("Неверное число отказов газа")
-    counts = {"gas_runs": len(list(series())) - failed, "transport_runs": len(list(linear.series())),
+    gas_runs = len(list(series())) - failed if full_series else int(machine["gas_runs"])
+    counts = {"gas_runs": gas_runs, "transport_runs": len(list(linear.series())),
               "cross_runs": len(cross.CASES)*len(cross.VISCOSITY)*len(cross.FORMS)}
     counts["runs"] = sum(counts.values())
     if any(int(machine.get(key, 0)) != count for key, count in counts.items()):
@@ -220,8 +224,10 @@ def collect(cross_output=None, failures=None):
                 or float(meta["t_end"]) != end):
             raise ValueError(f"Несоответствие параметров {folder}")
         if known_failure(meta, flux, test):
+            timing.check_case(meta, folder, machine)
             rejected.append(dict(scheme=scheme, flux=flux, test=test, N=n, CFL=cfl,
-                                 t_end=end, final_time=meta["final_time"], error=meta["error"]))
+                                 t_end=end, final_time=meta["final_time"],
+                                 cpu_s=meta["integration_seconds"], error=meta["error"]))
             continue
         if meta["status"] != "complete" or meta.get("error"):
             raise ValueError(f"Незавершённый расчёт {folder}")
@@ -257,7 +263,17 @@ def read_table(path):
                     if row[key] not in allowed:
                         raise ValueError(f"{key}={row[key]}")
                 recon = row["test"] == "recon_sin"
+                failed = (row["steps"] == "0" and row["scheme"] == "godunov"
+                          and int(row["N"]) == 100
+                          and float(row["CFL"]) == CATALOG["godunov"].cfl
+                          and (row["flux"], row["test"]) in RIEMANN_FIRST_STEP_FAILURES)
                 for key in FIELDS[3:]:
+                    if failed and key in ("L1", "Linf"):
+                        if row[key]:
+                            raise ValueError(f"{key} должен быть пустым для отказа")
+                        continue
+                    if failed and (key == "steps" or (key == "cpu_s" and not row[key])):
+                        continue
                     if key == "TV_growth" and not row[key] and row["test"] not in TRANSPORT:
                         continue
                     value = int(row[key]) if key in ("N", "steps") else float(row[key])
@@ -277,7 +293,7 @@ def read_table(path):
     return rows
 
 
-FAILURE_FIELDS = "scheme flux test N CFL t_end final_time error".split()
+FAILURE_FIELDS = "scheme flux test N CFL t_end final_time cpu_s error".split()
 
 
 def write_failures(directory, failures):
@@ -293,7 +309,10 @@ def update(path, fresh=None, failures=()):
         fresh = list(collect(failures=failures))
     # При пересчёте сохраняем строки других методов и дополнительные столбцы.
     existing = read_table(path) if path.exists() else {}
-    keys = {(r["scheme"], r["flux"], r["test"], r["N"], r["CFL"], r["t_end"]) for r in [*fresh, *failures]}
+    failure_rows = [{**{key: r[key] for key in FIELDS[:6]}, "steps": 0, "cpu_s": r["cpu_s"]}
+                    for r in failures]
+    keys = {(r["scheme"], r["flux"], r["test"], r["N"], r["CFL"], r["t_end"])
+            for r in [*fresh, *failure_rows]}
     retained = [r for k, r in existing.items() if k not in keys]
     fields = list(next(iter(existing.values()))) if existing else FIELDS
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
@@ -302,7 +321,7 @@ def update(path, fresh=None, failures=()):
         with temp.open("w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=fields, lineterminator="\n")
             writer.writeheader()
-            writer.writerows(fresh + retained)
+            writer.writerows(fresh + retained + failure_rows)
         read_table(temp)
         temp.chmod(0o644)
         temp.replace(path)
@@ -311,19 +330,27 @@ def update(path, fresh=None, failures=()):
 
 
 def check_current(rows, failures=()):
-    rejected = set()
+    rejected = {}
     for r in failures:
-        if (r["scheme"], r["flux"], r["test"], int(r["N"])) != ("godunov", "roe", "toro2", 100) or not r["error"]:
+        if (r["scheme"] != "godunov" or int(r["N"]) != 100
+                or float(r["CFL"]) != CATALOG["godunov"].cfl
+                or float(r["final_time"]) != 0.0
+                or (r["flux"], r["test"]) not in RIEMANN_FIRST_STEP_FAILURES
+                or not r["error"]):
             raise ValueError("Неожиданный отказ решателя")
-        rejected.add((r["scheme"], r["flux"], r["test"], int(r["N"]), float(r["CFL"]), float(r["t_end"])))
-    if rejected.intersection(rows):
-        raise ValueError("Отказ отмечен как успешный расчёт")
+        key = (r["scheme"], r["flux"], r["test"], int(r["N"]), float(r["CFL"]), float(r["t_end"]))
+        rejected[key] = float(r["cpu_s"])
+    recorded_failures = {key: float(row["cpu_s"]) if row["cpu_s"] else None
+                         for key, row in rows.items() if not row["L1"]}
+    if recorded_failures != rejected:
+        raise ValueError("Строки отказов не совпадают с журналом")
     for scheme, _, test, n, cfl, flux in series():
         end = problem(test)["domain"]["t"][1]
         key = (scheme, flux, test, n, cfl, end)
-        if key not in rows and key not in rejected:
+        if key not in rows:
             raise ValueError(f"Пропущен расчёт {scheme} {flux} {test} N={n}, CFL={cfl}")
-    print(f"4.7: {len(FLUXES)*len(RIEMANN)-len(rejected)}/30 успешных сочетаний, отказов: {len(rejected)}")
+    total = len(FLUXES) * len(RIEMANN)
+    print(f"4.7: {total-len(rejected)}/{total} успешных сочетаний, отказов: {len(rejected)}")
     for scheme in METHODS:
         method = CATALOG[scheme]
         minimum = method.minimum_order
@@ -364,10 +391,91 @@ def coverage(rows):
                    work_precision_curves=curves)
 
 
+def run_riemann_comparison(cli, repeats):
+    """Пересчитывает пункт 4.7 на одной машине и обновляет только его строки."""
+    from process_results import compare_fluxes
+
+    cli = cli.resolve()
+    if not cli.is_file() or repeats < 1:
+        raise ValueError("Для 4.7 нужны собранный solver-cli и хотя бы один повтор замера")
+    n, cfl = 100, CATALOG["godunov"].cfl
+    env = {**os.environ, **timing.LIMITS}
+    fresh, failures = [], []
+    reference_meta = None
+    with tempfile.TemporaryDirectory() as temp:
+        for flux in FLUXES:
+            for test, (_, end, _, _) in RIEMANN.items():
+                folder = Path(temp) / flux / test
+                config = config_text(problem(test, flux), n, "godunov", cfl)
+                identity = dict(scheme="godunov", flux=flux, test=test, N=n, CFL=cfl, t_end=end)
+                times = []
+                failed = False
+                for repeat in range(repeats + 1):
+                    output = folder / f"repeat-{repeat}"
+                    meta = run(cli, config, output, env=env)
+                    rejected = known_failure(meta, flux, test)
+                    if repeat == 0:
+                        failed = rejected
+                    if (rejected != failed or meta["flux"] != flux or
+                            int(meta["cells"]) != n or float(meta["cfl"]) != cfl or
+                            (not failed and (meta.get("status") != "complete" or meta.get("error")
+                                             or float(meta["final_time"]) != end))):
+                        raise ValueError(f"{flux} {test}: {meta.get('error', 'неверный результат расчёта')}")
+                    thread_check = timing.validate_run(meta, output)
+                    if reference_meta is None:
+                        reference_meta = meta
+                        reference_thread_check = thread_check
+                    if meta["compiler"] != reference_meta["compiler"] or thread_check != reference_thread_check:
+                        raise ValueError("Условия замеров 4.7 изменились")
+                    if repeat == 0:
+                        warmup = meta
+                    else:
+                        keys = ("final_time", "error", "accepted_steps") if failed else (
+                            "epsilon_n", "linf", "accepted_steps")
+                        for key in keys:
+                            if meta[key] != warmup[key]:
+                                raise ValueError(f"{flux} {test}: повтор изменил {key}")
+                        times.append(float(meta["integration_seconds"]))
+                if failed:
+                    failures.append({**identity, "final_time": warmup["final_time"],
+                                     "cpu_s": statistics.median(times), "error": warmup["error"]})
+                    print(f"{flux} {test}: отказ, время до отказа {failures[-1]['cpu_s']:.6g} с")
+                else:
+                    length = float(warmup["x_max"]) - float(warmup["x_min"])
+                    fresh.append({**identity, "L1": length * float(warmup["epsilon_n"]),
+                                  "Linf": warmup["linf"], "cpu_s": statistics.median(times),
+                                  "steps": warmup["accepted_steps"], "TV_growth": ""})
+                    print(f"{flux} {test}: L1={fresh[-1]['L1']:.6g}, steps={warmup['accepted_steps']}")
+
+    destination = TABLE.parent / "compare"
+    with tempfile.TemporaryDirectory(dir=destination) as temp:
+        staged = Path(temp)
+        staged_table = staged / TABLE.name
+        shutil.copyfile(TABLE, staged_table)
+        update(staged_table, fresh, failures)
+        check_current(read_table(staged_table), failures)
+        compare_fluxes(staged, fresh)
+        write_failures(staged, failures)
+        machine = timing.describe(cli.parent, reference_meta, len(fresh), 0, 0)
+        machine = machine.replace("repeats_per_case=1\n", f"repeats_per_case={repeats}\n")
+        machine += (f"gas_failures={len(failures)}\n"
+                    f"comparison_scope=4.7; Godunov, N={n}, CFL={cfl}\n"
+                    "warmup_runs=1\ncpu_s_statistic=median\n")
+        (staged / "riemann_machine.txt").write_text(machine, encoding="utf-8")
+        staged_table.replace(TABLE)
+        for name in ("riemann.csv", "riemann.png", "riemann_failures.csv", "riemann_machine.txt"):
+            (staged / name).replace(destination / name)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["run", "collect", "check", "all", "transport"])
+    parser.add_argument("action", choices=["run", "collect", "check", "all", "transport", "riemann"])
+    parser.add_argument("--cli", type=Path, default=ROOT / "build" / ("solver-cli.exe" if os.name == "nt" else "solver-cli"))
+    parser.add_argument("--repeats", type=int, default=5)
     args = parser.parse_args()
+    if args.action == "riemann":
+        run_riemann_comparison(args.cli, args.repeats)
+        raise SystemExit(0)
     if args.action == "transport":
         calculate_transport()
     if args.action in ("run", "all"):
@@ -379,12 +487,19 @@ if __name__ == "__main__":
         destination.mkdir(exist_ok=True)
         write_failures(destination, failures)
         shutil.copyfile(RAW / "machine.txt", destination / "machine.txt")
+        (destination / "riemann_machine.txt").unlink(missing_ok=True)
     if args.action not in ("run", "transport"):
-        machine = check_machine(TABLE.parent / "compare/machine.txt")
-        with (TABLE.parent / "compare/riemann_failures.csv").open() as f:
+        destination = TABLE.parent / "compare"
+        with (destination / "riemann_failures.csv").open() as f:
             failures = list(csv.DictReader(f))
+        riemann_machine = destination / "riemann_machine.txt"
+        machine = check_machine(destination / "machine.txt", full_series=not riemann_machine.exists())
+        if riemann_machine.exists():
+            machine = timing.read_machine(riemann_machine)
+            if int(machine["gas_runs"]) + len(failures) != len(FLUXES) * len(RIEMANN):
+                raise ValueError("Не совпадает состав отдельной серии 4.7")
         if len(failures) != int(machine["gas_failures"]):
             raise ValueError("Неверное число отказов")
         rows = read_table(TABLE)
-        print(f"Формат верен, расчётов: {len(rows)}")
+        print(f"Формат верен, строк: {len(rows)}")
         check_current(rows, failures)

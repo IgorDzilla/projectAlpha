@@ -30,7 +30,7 @@ double pressureWaveFactor(double pressure, double sidePressure, double gamma) {
 }
 
 HllRiemannSolver::HllRiemannSolver(double gamma, HllSpeedEstimate estimate)
-    : gas_(gamma), estimate_(estimate) {
+    : RiemannFlux(gamma), estimate_(estimate) {
   if (estimate != HllSpeedEstimate::Davis && estimate != HllSpeedEstimate::Einfeldt &&
       estimate != HllSpeedEstimate::Toro)
     throw std::invalid_argument(
@@ -84,13 +84,15 @@ HllWaveSpeeds HllRiemannSolver::waveSpeeds(const EulerPrimitiveState& left,
 }
 
 // CHECK: RIEMANN_HLL
-EulerFlux HllRiemannSolver::flux(const EulerPrimitiveState& left,
+FaceFluxResult HllRiemannSolver::operator()(const EulerPrimitiveState& left,
                                 const EulerPrimitiveState& right) const {
+  ++solves_;
   const auto [leftSpeed, rightSpeed] = waveSpeeds(left, right);
+  const double signal = std::max(std::abs(leftSpeed), std::abs(rightSpeed));
   if (leftSpeed >= 0.0)
-    return gas_.physicalFlux(left);
+    return {gas_.physicalFlux(left), signal};
   if (rightSpeed <= 0.0)
-    return gas_.physicalFlux(right);
+    return {gas_.physicalFlux(right), signal};
 
   // Средняя ветвь (19.3). Сначала делим скорости на ширину сектора,
   // чтобы не вычислять произведение S_L*S_R до деления.
@@ -115,5 +117,5 @@ EulerFlux HllRiemannSolver::flux(const EulerPrimitiveState& left,
   if (!std::isfinite(result.mass) || !std::isfinite(result.momentum) ||
       !std::isfinite(result.energy))
     throw std::runtime_error("Non-finite HLL flux");
-  return result;
+  return {result, signal};
 }

@@ -25,7 +25,7 @@ class GodunovFlux final : public RiemannFlux {
   }
 
   std::uint64_t riemannSolves() const noexcept override { return riemann_.riemannSolves(); }
-  std::uint64_t physicalFluxesPerSolve() const noexcept override { return 1; }
+  std::optional<std::uint64_t> physicalFluxesPerSolve() const noexcept override { return 1; }
 
  private:
   ExactEulerRiemannSolver riemann_;

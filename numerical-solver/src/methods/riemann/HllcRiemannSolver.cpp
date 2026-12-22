@@ -4,45 +4,63 @@
 #include <cmath>
 #include <stdexcept>
 
-HllcRiemannSolver::HllcRiemannSolver(double gamma) : RiemannFlux(gamma) {}
+namespace {
+// (20.2), (20.5), (20.6) для той стороны контакта, на которой находится грань.
+EulerFlux starFlux(const EulerEquations& gas, const EulerPrimitiveState& side,
+                   double waveSpeed, double contactSpeed, double massThroughWave) {
+  const auto state = gas.toConservative(side);
+  const double starDensity = massThroughWave / (waveSpeed - contactSpeed);
+  const double specificEnergy = state.energy / state.density;
+  const double starSpecificEnergy = specificEnergy + (contactSpeed - side.velocity)
+      * (contactSpeed + side.pressure / massThroughWave);
+
+  const EulerConservativeState star{
+      starDensity, starDensity * contactSpeed, starDensity * starSpecificEnergy};
+  // Проверяем плотность и давление по уравнению состояния для Q_*.
+  gas.toPrimitive(star);
+
+  const auto physicalFlux = gas.physicalFlux(side);
+  const EulerFlux result{
+      physicalFlux.mass + waveSpeed * (star.density - state.density),
+      physicalFlux.momentum + waveSpeed * (star.momentum - state.momentum),
+      physicalFlux.energy + waveSpeed * (star.energy - state.energy)};
+  if (!std::isfinite(result.mass) || !std::isfinite(result.momentum) ||
+      !std::isfinite(result.energy))
+    throw std::runtime_error("Non-finite HLLC flux");
+  return result;
+}
+}
+
+HllcRiemannSolver::HllcRiemannSolver(double gamma, HllSpeedEstimate estimate)
+    : RiemannFlux(gamma), hll_(gamma, estimate) {}
 
 // CHECK: RIEMANN_HLLC
 FaceFluxResult HllcRiemannSolver::operator()(const EulerPrimitiveState& left,
-                                             const EulerPrimitiveState& right) const {
+                                const EulerPrimitiveState& right) const {
   ++solves_;
-  const auto fluxL = gas_.physicalFlux(left), fluxR = gas_.physicalFlux(right);
-  const auto qL = gas_.toConservative(left), qR = gas_.toConservative(right);
-  const double aL = gas_.soundSpeed(left), aR = gas_.soundSpeed(right);
-  const double g1 = gas_.gamma() - 1;
+  const auto [leftSpeed, rightSpeed] = hll_.waveSpeeds(left, right);
+  const double signal = std::max(std::abs(leftSpeed), std::abs(rightSpeed));
+  if (leftSpeed >= 0.0)
+    return {gas_.physicalFlux(left), signal};
+  if (rightSpeed <= 0.0)
+    return {gas_.physicalFlux(right), signal};
 
-  // Скорости крайних волн по Эйнфельдту (19.5) со средними Роу.
-  const double rootL = std::sqrt(left.density), rootR = std::sqrt(right.density);
-  const double u = (rootL * left.velocity + rootR * right.velocity) / (rootL + rootR);
-  const double hL = (qL.energy + left.pressure) / left.density;
-  const double hR = (qR.energy + right.pressure) / right.density;
-  const double h = (rootL * hL + rootR * hR) / (rootL + rootR);
-  const double a = std::sqrt(std::max(0.0, g1 * (h - 0.5 * u * u)));
-  const double sL = std::min(left.velocity - aL, u - a);
-  const double sR = std::max(right.velocity + aR, u + a);
-  const double signal = std::max(std::abs(sL), std::abs(sR));
-  if (sL >= 0) return {fluxL, signal};
-  if (sR <= 0) return {fluxR, signal};
+  // Поток массы относительно каждой крайней волны, m_K = rho_K * (S_K - u_K).
+  const double leftMass = left.density * (leftSpeed - left.velocity);
+  const double rightMass = right.density * (rightSpeed - right.velocity);
+  const double massDifference = leftMass - rightMass;
+  if (!std::isfinite(massDifference) || !(leftMass < 0.0 && rightMass > 0.0))
+    throw std::runtime_error("Invalid HLLC mass flux through the outer waves");
 
-  // Скорость контактного разрыва из равенства давлений в звёздной области.
-  const double mL = left.density * (sL - left.velocity);
-  const double mR = right.density * (sR - right.velocity);
-  const double star = (right.pressure - left.pressure + mL * left.velocity - mR * right.velocity) / (mL - mR);
-  if (!std::isfinite(star)) throw std::runtime_error("HLLC contact speed is not finite");
+  // (20.4): равенство давлений по обе стороны контакта.
+  // Делим массовые потоки до умножения на скорости, чтобы не переполнять числитель.
+  const double contactSpeed = (right.pressure - left.pressure) / massDifference
+      + (leftMass / massDifference) * left.velocity
+      - (rightMass / massDifference) * right.velocity;
+  if (!(leftSpeed < contactSpeed && contactSpeed < rightSpeed))
+    throw std::runtime_error("HLLC contact speed must lie between the outer waves");
 
-  // (20.5)-(20.6): F*_K = F_K + S_K (U*_K - U_K).
-  const auto starFlux = [&](const EulerPrimitiveState& w, const EulerConservativeState& q,
-                            const EulerFlux& f, double s) {
-    const double factor = w.density * (s - w.velocity) / (s - star);
-    const double energy = factor * (q.energy / w.density +
-        (star - w.velocity) * (star + w.pressure / (w.density * (s - w.velocity))));
-    return EulerFlux{f.mass + s * (factor - q.density),
-                     f.momentum + s * (factor * star - q.momentum),
-                     f.energy + s * (energy - q.energy)};
-  };
-  return {star >= 0 ? starFlux(left, qL, fluxL, sL) : starFlux(right, qR, fluxR, sR), signal};
+  if (contactSpeed >= 0.0)
+    return {starFlux(gas_, left, leftSpeed, contactSpeed, leftMass), signal};
+  return {starFlux(gas_, right, rightSpeed, contactSpeed, rightMass), signal};
 }

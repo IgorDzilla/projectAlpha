@@ -17,8 +17,14 @@ class ProcessingTests(unittest.TestCase):
                         t_end=.15, L1=.01, Linf=.1, cpu_s=.01, steps=10, TV_growth="")
             other = dict(case, flux="exact")
             z.update(table, [case, other])
-            z.update(table, [other], [case])
-            self.assertEqual([k[1] for k in z.read_table(table)], ["exact"])
+            z.update(table, [other], [dict(case, cpu_s=.002)])
+            rows = {key[1]: row for key, row in z.read_table(table).items()}
+            self.assertEqual(rows["exact"]["cpu_s"], "0.01")
+            self.assertEqual([rows["roe"][field] for field in ("L1", "Linf", "cpu_s", "steps")],
+                             ["", "", "0.002", "0"])
+            z.update(table, [case])
+            self.assertEqual(next(row for key, row in z.read_table(table).items()
+                                  if key[1] == "roe")["cpu_s"], "0.01")
 
     def test_seven_scheme_plan(self):
         cases = list(z.comparison_series(z.CATALOG))
@@ -75,14 +81,15 @@ class ProcessingTests(unittest.TestCase):
                   patch.object(z, "run", side_effect=AssertionError("повторный запуск CLI"))):
                 shutil.copytree(Path(__file__).parent / "configs", Path(tmp) / "configs")
                 post.main()
-                self.assertEqual(len(z.read_table(z.TABLE)), len(list(z.series())) - 1 + 72 + 8)
+                failed = int(z.timing.read_machine(raw / "machine.txt")["gas_failures"])
+                self.assertEqual(len(z.read_table(z.TABLE)), len(list(z.series())) + 72 + 8)
                 linear = results / "linear"
                 self.assertEqual(len(list(linear.glob("*.png"))), 4)
                 self.assertEqual(len((linear / "orders.csv").read_text().splitlines()), 41)
                 out = results / "compare"
                 self.assertEqual(len(list(out.glob("*.png"))), 16)
                 comparison = z.read_table(out / "riemann.csv")
-                self.assertEqual(len(comparison), len(z.FLUXES)*len(z.RIEMANN)-1)
+                self.assertEqual(len(comparison), len(z.FLUXES)*len(z.RIEMANN)-failed)
                 self.assertEqual({k[2] for k in comparison if k[1] == "roe"}, set(z.RIEMANN) - {"toro2"})
                 self.assertIn("godunov,roe,toro2,100", (out / "riemann_failures.csv").read_text())
                 failure = raw / "godunov/roe/toro2/100/run.txt"

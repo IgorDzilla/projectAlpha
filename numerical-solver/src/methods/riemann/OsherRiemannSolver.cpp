@@ -57,20 +57,26 @@ void addAcousticContribution(EulerFlux& result, const EulerEquations& gas,
 }
 
 OsherRiemannSolver::OsherRiemannSolver(double gamma, OsherOrdering ordering)
-    : gas_(gamma), ordering_(ordering) {
+    : RiemannFlux(gamma), ordering_(ordering) {
   if (ordering != OsherOrdering::P && ordering != OsherOrdering::O)
     throw std::invalid_argument("Unknown Osher path ordering");
 }
 
 // CHECK: RIEMANN_OSHER
-EulerFlux OsherRiemannSolver::flux(const EulerPrimitiveState& left,
+FaceFluxResult OsherRiemannSolver::operator()(const EulerPrimitiveState& left,
                                   const EulerPrimitiveState& right) const {
+  ++solves_;
   const double leftSound = gas_.soundSpeed(left);
   const double rightSound = gas_.soundSpeed(right);
 
+  const double inputSignal = std::max(std::abs(left.velocity) + leftSound,
+                                     std::abs(right.velocity) + rightSound);
+  if (!std::isfinite(inputSignal))
+    throw std::runtime_error("Non-finite Osher signal speed");
+
   // Точный поток для одиночного контакта, включая неподвижный.
   if (left.velocity == right.velocity && left.pressure == right.pressure)
-    return gas_.physicalFlux(left.velocity >= 0.0 ? left : right);
+    return {gas_.physicalFlux(left.velocity >= 0.0 ? left : right), inputSignal};
 
   const double gamma = gas_.gamma();
   const double beta = (gamma - 1.0) / (2.0 * gamma);
@@ -116,6 +122,11 @@ EulerFlux OsherRiemannSolver::flux(const EulerPrimitiveState& left,
   gas_.validate(starLeft.state);
   gas_.validate(starRight.state);
 
+  const double signal = std::max({inputSignal, std::abs(velocity) + starLeftSound,
+                                 std::abs(velocity) + starRightSound});
+  if (!std::isfinite(signal))
+    throw std::runtime_error("Non-finite Osher signal speed");
+
   auto result = gas_.physicalFlux(left);
   addAcousticContribution(result, gas_, {left, leftSound}, starLeft, leftDirection);
   if (velocity < 0.0)
@@ -125,5 +136,5 @@ EulerFlux OsherRiemannSolver::flux(const EulerPrimitiveState& left,
   if (!std::isfinite(result.mass) || !std::isfinite(result.momentum) ||
       !std::isfinite(result.energy))
     throw std::runtime_error("Non-finite Osher flux");
-  return result;
+  return {result, signal};
 }

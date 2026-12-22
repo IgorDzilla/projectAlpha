@@ -4,6 +4,7 @@
 #include "numerics/diagnostics/DensityMetrics.hpp"
 #include "numerics/methods/reconstruction/EulerReconstruction.hpp"
 #include <cstdint>
+#include <optional>
 
 struct FiniteVolumeRunResult {
   double finalTime;
@@ -14,7 +15,7 @@ struct FiniteVolumeRunResult {
   std::uint64_t riemannSolves = 0;
   std::uint64_t physicalFluxEvaluations = 0;
   std::uint64_t expectedRiemannSolves = 0;
-  std::uint64_t expectedPhysicalFluxEvaluations = 0;
+  std::optional<std::uint64_t> expectedPhysicalFluxEvaluations;
 };
 
 struct FiniteVolumeRunOptions {

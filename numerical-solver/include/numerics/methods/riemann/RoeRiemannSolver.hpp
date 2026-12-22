@@ -18,7 +18,7 @@ class RoeRiemannSolver final : public RiemannFlux {
   }
 
   std::uint64_t riemannSolves() const noexcept override { return solves_; }
-  std::uint64_t physicalFluxesPerSolve() const noexcept override { return 2; }
+  std::optional<std::uint64_t> physicalFluxesPerSolve() const noexcept override { return 2; }
 
  private:
   mutable std::uint64_t solves_ = 0;

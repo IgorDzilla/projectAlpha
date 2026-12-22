@@ -177,6 +177,8 @@ def main(transport_only=False):
                 for file in out.iterdir():
                     file.replace(target / file.name)
         table.replace(z.TABLE)
+        if not transport_only:
+            (results / "compare/riemann_machine.txt").unlink(missing_ok=True)
         print(f"Обновлено строк: {len(fresh)}. Рисунков: {count}. Каталог: {results}")
 
 

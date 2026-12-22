@@ -2,6 +2,8 @@
 
 #include "../../models/EulerEquations.hpp"
 
+#include <optional>
+
 struct FaceFluxResult {
   EulerFlux flux;
   double signalSpeed; // Оценка максимального модуля скорости волны на грани.
@@ -19,8 +21,10 @@ class RiemannFlux {
   std::uint64_t physicalFluxEvaluations() const noexcept {
     return gas_.physicalFluxEvaluations();
   }
-  // Ожидаемое число вызовов physicalFlux на один успешный расчёт грани.
-  virtual std::uint64_t physicalFluxesPerSolve() const noexcept = 0;
+  // Есть значение, если число вызовов одинаково для всех ветвей потока.
+  virtual std::optional<std::uint64_t> physicalFluxesPerSolve() const noexcept {
+    return std::nullopt;
+  }
 
  protected:
   explicit RiemannFlux(double gamma) : gas_(gamma) {}
