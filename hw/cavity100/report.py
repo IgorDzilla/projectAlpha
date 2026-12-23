@@ -52,7 +52,7 @@ def analyze(c, n):
         profiles[k] = axis, values, error
         points.extend(dict(cfl=c, nodes=n, component=k, coordinate=p, reference=r,
                            computed=a, difference=e) for p,r,a,e in zip(pos,ref,calc,error))
-    return row, profiles, points
+    return row, profiles, points, (x, y, field)
 
 
 def num(x, digits=4):
@@ -83,7 +83,7 @@ def page(index, c, data):
                xlabel=['y, м','x, м'][j], ylabel=k+', м/с')
         for axis in (ax.xaxis,ax.yaxis):
             axis.set_major_formatter(FuncFormatter(lambda x,_: f'{x:g}'.replace('.',',')))
-        for (row,profiles,_),color,style in zip(data,COLORS,['--',':','-']):
+        for (row,profiles,_,_),color,style in zip(data,COLORS,['--',':','-']):
             n = row['nodes']
             line, = ax.plot(*profiles[k][:2],style,color=color,lw=1.6,label=f'{n}×{n}')
             if j == 0:
@@ -114,6 +114,52 @@ def page(index, c, data):
     trend = 'вырос' if d['v_max'] > b['v_max'] else 'снизился'
     label(.066,.951,f"От 65 к 129 узлам максимум |Δv| {trend} с {num(b['v_max'],5)} до {num(d['v_max'],5)} м/с.",9,TEAL,True)
     label(.066,.971,f"Центр основного вихря на сетке 129×129     ({num(d['vortex_x'],3)}; {num(d['vortex_y'],3)}) м",9,MUTED)
+    return fig
+
+
+def flow_page(index, c, data):
+    fig = plt.figure(figsize=(8.27, 11.69))
+    def label(x, y, text, size=10, color=NAVY, bold=False, align='left'):
+        fig.text(x, 1-y, text, fontsize=size, color=color, weight='bold' if bold else 'normal',
+                 va='center', ha=align)
+
+    label(.066,.045,'МАК-КОРМАК    /    КАВЕРНА С ДВИЖУЩЕЙСЯ КРЫШКОЙ',9,TEAL,True)
+    label(.934,.045,f'СЕРИЯ   0{index}   /   03',9,TEAL,True,'right')
+    label(.065,.092,'Стационарное течение в каверне',21,NAVY,True)
+    label(.066,.133,f'Re = 100     •     CFL = {num(c,1)}     •     Ma = 0,05     •     Квадрат 1 × 1 м',12,TEAL,True)
+    fmt = FuncFormatter(lambda v, _: f'{v:g}'.replace('.', ','))
+    def draw(item, left, bottom, width, large=False):
+        row, _, _, (x, y, field) = item
+        ax = fig.add_axes([left, bottom, width, width*8.27/11.69])
+        u, v = field['u'], field['v']
+        speed = np.hypot(u, v)
+        image = ax.pcolormesh(x, y, speed, shading='gouraud', cmap='viridis',
+                              vmin=0, vmax=1, rasterized=True)
+        ax.streamplot(x, y, u, v, color='white', linewidth=.68 if large else .5,
+                      density=1.15 if large else .78, arrowsize=.85 if large else .64)
+        ax.plot(row['vortex_x'], row['vortex_y'], marker='+', ms=10 if large else 7,
+                mew=1.7, color='#ff9f45', zorder=5)
+        ticks = np.linspace(0, 1, 6 if large else 3)
+        ax.set(aspect='equal', xlim=(0,1), ylim=(0,1), xlabel='x, м', ylabel='y, м',
+               xticks=ticks, yticks=ticks)
+        ax.xaxis.set_major_formatter(fmt)
+        ax.yaxis.set_major_formatter(fmt)
+        ax.tick_params(labelsize=8, length=2)
+        return image
+
+    image = draw(data[2], .135, .405, .56, True)
+    label(.135,.184,'129×129 узлов',12,NAVY,True)
+    label(.695,.184,'Крышка движется вправо  →',10,TEAL,True,'right')
+    label(.753,.184,'Скорость, м/с',10,NAVY,True)
+    bar = fig.colorbar(image, cax=fig.add_axes([.758,.405,.029,.396]),
+                       ticks=np.linspace(0,1,11), format=fmt)
+    bar.ax.tick_params(labelsize=9)
+    label(.066,.66,'Стрелки показывают направление течения. Оранжевый крест отмечает центр основного вихря.',9,MUTED)
+    for item, left in zip(data[:2], [.135,.59]):
+        row = item[0]
+        n = row['nodes']
+        label(left,.705,f'{n}×{n} узлов',11,NAVY,True)
+        draw(item, left, .064, .302)
     return fig
 
 
@@ -185,7 +231,7 @@ if __name__ == '__main__':
     rows, points = [], []
     datasets = [[analyze(c,n) for n in GRIDS] for c in CFL]
     for data in datasets:
-        for row,_,pts in data:
+        for row,_,pts,_ in data:
             rows.append(row)
             points.extend(pts)
     with PdfPages(HERE/'cavity100.pdf',metadata={'Title':'Мак-Кормак. Каверна при Re = 100'}) as pdf:
@@ -193,9 +239,11 @@ if __name__ == '__main__':
         pdf.savefig(fig)
         plt.close(fig)
         for index,(c,data) in enumerate(zip(CFL,datasets),1):
-            fig = page(index,c,data)
-            fig.savefig(HERE/f'series-{index}.pdf')
-            pdf.savefig(fig)
-            plt.close(fig)
+            with PdfPages(HERE/f'series-{index}.pdf') as series:
+                for render in (page, flow_page):
+                    fig = render(index, c, data)
+                    series.savefig(fig, dpi=240)
+                    pdf.savefig(fig, dpi=240)
+                    plt.close(fig)
     save('summary.csv',rows)
     save('comparison.csv',points)
